@@ -28,7 +28,11 @@
 //!   A function whose estimated size crosses a threshold is emitted in split form.
 //!   Its locals/temps/`br`/`ret` are hoisted to a per-call **frame object**.
 //!   Its body is split into numbered `part` methods sharing that frame.
-//!   Control flow is data (`_br`), so the parts are just called in order.
+//!   Control flow is data (`_br`), so the parts are called in order.
+//!   A sequence of parts ends at the first part that leaves a branch pending.
+//! - A split function with a deep enough crossing dissolves those frames into a state machine.
+//!   Each state is a part method, and a loop dispatches on `f.state` (see [`flat`]).
+//!   HotSpot compiles a method only under 8000 bytes, so neither shape relies on large methods.
 //!   Data segments over the 64KB string-literal limit become chunked Base64 (`Rt.data_from_b64`).
 //!
 //! The runtime is built from per-method units referenced as `Rt.<name>`/`Memory`/`Table`/`WASI`.
@@ -43,9 +47,9 @@ use std::sync::OnceLock;
 use anyhow::Result;
 use dewasm_backend::{
     check_module_support, comparison, is_boolean, is_ident, is_wasi_module, load_method,
-    local_runs, module_name_error, stmts_use_tail_calls, store_method, type_key, wasi_bundled,
-    Backend, CodeWriter, CompareOperands, GenOptions, Mode, OutputFile, RuntimeBundler,
-    RuntimeScope, SupportStatus,
+    local_runs, module_name_error, stmts_use_tail_calls, store_method, terminates, type_key,
+    wasi_bundled, Backend, CodeWriter, CompareOperands, GenOptions, Mode, OutputFile,
+    RuntimeBundler, RuntimeScope, SupportStatus,
 };
 use dewasm_core::feature::Feature;
 use dewasm_core::ir::{
@@ -104,6 +108,24 @@ const FN_PER_PARTITION: usize = 1500;
 /// It is distinct from any real label id, since those are small.
 /// Emitted as `-1`.
 const RETURN_SENTINEL: u32 = u32::MAX;
+
+/// The branch-register value of a pending dispatch transition, with the target in `f.state`.
+/// It matches no label, so it skips every statement up to the dispatch loop, as a return does.
+const STATE_JUMP: i32 = -2;
+
+/// The most cases one dispatch `switch` holds.
+/// A larger machine dispatches through nested switches over the state's high bits.
+/// That keeps every dispatch method under HotSpot's 8000-byte limit for JIT compilation.
+const DISPATCH_FANOUT: usize = 256;
+
+/// Flat dispatch, shared with the Ruby and Python backends ([`dewasm_backend::flat`]).
+/// Only the threshold below is this backend's own.
+mod flat {
+    pub use dewasm_backend::flat::*;
+
+    /// Crossing depth from which a branch in a split function is addressed by state.
+    pub const DEEP_CROSSING: usize = 16;
+}
 
 /// The runtime unit bundler for Java (see `crates/dewasm-backend-java/units/`).
 /// Each scope is a *top-level* package-private class that wraps its unit bodies.
@@ -372,6 +394,8 @@ fn new_gen(
         uses: RefCell::new(BTreeSet::new()),
         split: Cell::new(false),
         next_part: Cell::new(0),
+        next_seq: Cell::new(0),
+        flat: RefCell::new(None),
         mv_counter: Cell::new(0),
         cur_base: RefCell::new(String::new()),
         cur_frame_ty: RefCell::new(String::new()),
@@ -771,6 +795,11 @@ struct Gen<'a> {
     split: Cell<bool>,
     /// Part-method counter for the current function.
     next_part: Cell<usize>,
+    /// Counter for the labels of the current function's split statement sequences.
+    next_seq: Cell<usize>,
+    /// The current split function's dispatch plan, when it holds a deep enough crossing.
+    /// `branch()` consults it to address a dissolved label by state.
+    flat: RefCell<Option<flat::Plan>>,
     /// Monotonic counter for the temps (`__mvN`) that unpack a multi-value result.
     mv_counter: Cell<usize>,
     /// Base name (`f47`) and frame type (`Frame47`) of the current function.
@@ -1001,6 +1030,12 @@ impl<'a> Gen<'a> {
         let n = self.next_part.get();
         self.next_part.set(n + 1);
         format!("{}_p{}", self.cur_base.borrow(), n)
+    }
+
+    fn new_seq_label(&self) -> String {
+        let n = self.next_seq.get();
+        self.next_seq.set(n + 1);
+        format!("seq{n}")
     }
 
     fn push_part(&self, name: &str, body: String) {
@@ -1884,11 +1919,18 @@ impl<'a> Gen<'a> {
         let split = self.costs.seq(&func.body) > SPLIT_THRESHOLD;
         self.split.set(split);
         self.next_part.set(0);
+        self.next_seq.set(0);
         *self.cur_base.borrow_mut() = self.func_name(idx);
         *self.cur_frame_ty.borrow_mut() = format!("Frame{idx}");
         self.part_defs.borrow_mut().clear();
 
         if split {
+            *self.flat.borrow_mut() = flat::plan(
+                &func.body,
+                &flat::frames(&func.body, flat::BreakToBlockEnd::Unavailable).paths,
+                flat::DEEP_CROSSING,
+            );
+            let dispatch = self.flat.borrow().is_some();
             // Frame class: all locals + temps + the branch/return registers.
             w.line(format!("static final class Frame{idx} {{"));
             w.indent();
@@ -1899,6 +1941,9 @@ impl<'a> Gen<'a> {
                 w.line(format!("{} {};", jtype(t.ty), temp_name(*t)));
             }
             w.line("int br;");
+            if dispatch {
+                w.line("int state;");
+            }
             if has_result {
                 w.line(format!("{ret_ty} ret;"));
             }
@@ -1918,7 +1963,11 @@ impl<'a> Gen<'a> {
             if has_result {
                 w.line(format!("f.ret = {ret_init};"));
             }
-            self.emit_body(w, &func.body, false);
+            if dispatch {
+                self.emit_dispatch(w, &func.body);
+            } else {
+                self.emit_body(w, &func.body, false);
+            }
             if has_result {
                 w.line("return f.ret;");
             }
@@ -1927,6 +1976,7 @@ impl<'a> Gen<'a> {
             for def in self.part_defs.borrow_mut().drain(..) {
                 w.raw(&def);
             }
+            *self.flat.borrow_mut() = None;
         } else {
             let params_str = (0..nparams)
                 .map(|i| format!("{} l{i}", jtype(local_types[i])))
@@ -2060,8 +2110,29 @@ impl<'a> Gen<'a> {
             } else {
                 "f"
             };
-            for name in self.emit_parts(stmts, guarded_in, &mut free) {
+            let parts = self.emit_parts(stmts, guarded_in, &mut free);
+            // A branch that a part leaves pending targets a frame around this whole sequence.
+            // A branch to a frame inside the sequence resolves in the part holding that frame.
+            // So every later part would only skip its statements, and the sequence ends instead.
+            let exits = parts[..parts.len() - 1].iter().any(|(_, pending)| *pending);
+            let label = if exits {
+                self.new_seq_label()
+            } else {
+                String::new()
+            };
+            if exits {
+                w.line(format!("{label}: {{"));
+                w.indent();
+            }
+            for (i, (name, pending)) in parts.iter().enumerate() {
                 w.line(format!("{name}({part_args});"));
+                if *pending && i + 1 < parts.len() {
+                    w.line(format!("if ({} != 0) break {label};", self.br()));
+                }
+            }
+            if exits {
+                w.dedent();
+                w.line("}");
             }
         } else {
             let mut guarded = guarded_in;
@@ -2074,16 +2145,15 @@ impl<'a> Gen<'a> {
 
     /// Split `stmts` into `part` methods in order, each below the threshold.
     /// The `guarded` flag is threaded across the boundaries.
-    /// Parts are called unconditionally in order.
     /// Control flow is carried by the `f.br` register, and each part self-guards.
-    /// So an escaped branch no-ops the rest.
+    /// Each name comes with whether a branch can be pending when its part returns.
     fn emit_parts(
         &self,
         stmts: &[Stmt],
         guarded_in: bool,
         free: &mut BTreeSet<u32>,
-    ) -> Vec<String> {
-        let mut names = Vec::new();
+    ) -> Vec<(String, bool)> {
+        let mut parts = Vec::new();
         let mut w = CodeWriter::new("\t");
         let mut guarded = guarded_in;
         let mut cost = 0usize;
@@ -2092,7 +2162,7 @@ impl<'a> Gen<'a> {
             if cost > 0 && cost + c > SPLIT_THRESHOLD {
                 let name = self.new_part();
                 self.push_part(&name, w.finish());
-                names.push(name);
+                parts.push((name, guarded));
                 w = CodeWriter::new("\t");
                 cost = 0;
             }
@@ -2101,8 +2171,8 @@ impl<'a> Gen<'a> {
         }
         let name = self.new_part();
         self.push_part(&name, w.finish());
-        names.push(name);
-        names
+        parts.push((name, guarded));
+        parts
     }
 
     /// Split a `br_table`'s targets into adjacent case ranges.
@@ -2722,6 +2792,224 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// The dispatch state a branch to `label` lands in.
+    /// It exists when the current function's plan addresses that label by state.
+    fn state_of(&self, label: u32) -> Option<u32> {
+        self.flat
+            .borrow()
+            .as_ref()
+            .and_then(|p| p.state_of.get(&label).copied())
+    }
+
+    /// A transition: the target goes in `f.state`, and `STATE_JUMP` skips to the dispatch loop.
+    fn jump_line(&self, w: &mut CodeWriter, state: u32) {
+        w.line(format!("f.state = {state}; {} = {STATE_JUMP};", self.br()));
+    }
+
+    /// A transition appended by the walk itself, where a branch may already be pending.
+    /// A pending branch wins: it was taken first.
+    fn transition(&self, st: &mut [CodeWriter], pending: &mut [bool], at: usize, state: u32) {
+        if pending[at] {
+            st[at].line(format!("if ({} == 0) {{", self.br()));
+            st[at].indent();
+            self.jump_line(&mut st[at], state);
+            st[at].dedent();
+            st[at].line("}");
+        } else {
+            self.jump_line(&mut st[at], state);
+        }
+        pending[at] = true;
+    }
+
+    /// Emit a split function's body as a dispatch loop over the states of its plan.
+    /// Each state is a part method, and the loop calls the one `f.state` names.
+    /// A state leaves `STATE_JUMP` to go on, or `-1` once the function returns.
+    fn emit_dispatch(&self, w: &mut CodeWriter, body: &[Stmt]) {
+        let n = self.flat.borrow().as_ref().map_or(0, |p| p.nstates) as usize;
+        let mut st: Vec<CodeWriter> = (0..n).map(|_| CodeWriter::new("\t")).collect();
+        let mut pending = vec![false; n];
+        let last = self.flat_seq(&mut st, &mut pending, 0, body);
+        if !terminates(body) {
+            // Falling off the body returns: the result, if any, is already in `f.ret`.
+            let br = self.br();
+            if pending[last] {
+                st[last].line(format!("if ({br} == 0) {{ {br} = -1; }}"));
+            } else {
+                st[last].line(format!("{br} = -1;"));
+            }
+        }
+        let names: Vec<String> = st
+            .into_iter()
+            .map(|c| {
+                let name = self.new_part();
+                self.push_part(&name, c.finish());
+                name
+            })
+            .collect();
+        let br = self.br();
+        w.line("while (true) {");
+        w.indent();
+        self.state_switch(w, &names, 0, n);
+        w.line(format!("if ({br} != {STATE_JUMP}) break;"));
+        w.line(format!("{br} = 0;"));
+        w.dedent();
+        w.line("}");
+    }
+
+    /// A `switch` over `f.state` calling the part method of each state in `lo..hi`.
+    /// Over `DISPATCH_FANOUT` states it switches over the high bits into nested switch methods.
+    /// `lo` is then a multiple of the group size, so each group is one value of those bits.
+    fn state_switch(&self, w: &mut CodeWriter, names: &[String], lo: usize, hi: usize) {
+        let args = if self.partitioned.get() {
+            "inst, f"
+        } else {
+            "f"
+        };
+        let mut group = 1usize;
+        let mut shift = 0u32;
+        while (hi - lo).div_ceil(group) > DISPATCH_FANOUT {
+            group *= DISPATCH_FANOUT;
+            shift += DISPATCH_FANOUT.trailing_zeros();
+        }
+        if group == 1 {
+            w.line("switch (f.state) {");
+            for (k, name) in names[lo..hi].iter().enumerate() {
+                w.line(format!("case {}: {name}({args}); break;", lo + k));
+            }
+            w.line("}");
+            return;
+        }
+        w.line(format!("switch (f.state >>> {shift}) {{"));
+        let mut start = lo;
+        while start < hi {
+            let end = (start + group).min(hi);
+            let mut sub = CodeWriter::new("\t");
+            self.state_switch(&mut sub, names, start, end);
+            let name = self.new_part();
+            self.push_part(&name, sub.finish());
+            w.line(format!("case {}: {name}({args}); break;", start >> shift));
+            start = end;
+        }
+        w.line("}");
+    }
+
+    /// Emit `stmts` into the state machine, splitting at each dissolved frame.
+    /// Statements between the splits go through the ordinary [`Self::emit_body`].
+    /// So surviving frames keep their `f.br` regions and landing markers.
+    /// Returns the state control is in afterwards.
+    ///
+    /// The walk mirrors the Python backend's, but a Java transition does not jump.
+    /// It leaves `STATE_JUMP` pending, and the guards skip the rest of the state.
+    /// `pending[s]` says whether a branch can be pending at the current end of state `s`.
+    /// A state starts with none: the dispatch loop clears `f.br` before entering it.
+    fn flat_seq(
+        &self,
+        st: &mut [CodeWriter],
+        pending: &mut [bool],
+        mut cur: usize,
+        stmts: &[Stmt],
+    ) -> usize {
+        let mut run_start = 0;
+        for (i, stmt) in stmts.iter().enumerate() {
+            let hit = {
+                let p = self.flat.borrow();
+                let p = p.as_ref().expect("flat_seq runs only under a plan");
+                match stmt {
+                    Stmt::Block { label, .. }
+                    | Stmt::Loop { label, .. }
+                    | Stmt::If { label, .. }
+                        if p.dissolved.contains(&label.id) =>
+                    {
+                        Some((p.state_of[&label.id], p.after[&label.id]))
+                    }
+                    _ => None,
+                }
+            };
+            let Some((target, after)) = hit else {
+                continue;
+            };
+            if run_start < i {
+                self.flat_run(st, pending, cur, &stmts[run_start..i]);
+            }
+            run_start = i + 1;
+            match stmt {
+                Stmt::Block { body, .. } => {
+                    cur = self.flat_seq(st, pending, cur, body);
+                    if !terminates(body) {
+                        self.transition(st, pending, cur, after);
+                    }
+                    cur = after as usize;
+                }
+                Stmt::Loop { body, .. } => {
+                    // `target` is the head.
+                    // Entering the loop and taking its back-edge are the same transition.
+                    self.transition(st, pending, cur, target);
+                    cur = self.flat_seq(st, pending, target as usize, body);
+                    if !terminates(body) {
+                        self.transition(st, pending, cur, after);
+                    }
+                    cur = after as usize;
+                }
+                Stmt::If {
+                    cond, then, els, ..
+                } => {
+                    // The arms stay inline in this state.
+                    // An arm that reaches a dissolved frame carries on in that frame's states.
+                    // Both arms start with nothing pending: the `if` runs only when `f.br` is 0.
+                    let guarded = pending[cur];
+                    let cond = self.cond(cond);
+                    let br = self.br();
+                    if guarded {
+                        st[cur].line(format!("if ({br} == 0 && {cond}) {{"));
+                    } else {
+                        st[cur].line(format!("if ({cond}) {{"));
+                    }
+                    st[cur].indent();
+                    pending[cur] = false;
+                    let a = self.flat_seq(st, pending, cur, then);
+                    if !terminates(then) {
+                        self.transition(st, pending, a, after);
+                    }
+                    st[cur].dedent();
+                    if !els.is_empty() {
+                        if guarded {
+                            st[cur].line(format!("}} else if ({br} == 0) {{"));
+                        } else {
+                            st[cur].line("} else {");
+                        }
+                        st[cur].indent();
+                        pending[cur] = false;
+                        let b = self.flat_seq(st, pending, cur, els);
+                        if !terminates(els) {
+                            self.transition(st, pending, b, after);
+                        }
+                        st[cur].dedent();
+                    }
+                    st[cur].line("}");
+                    // Past the `if`, an arm's transition or branch may be pending.
+                    pending[cur] = true;
+                    if els.is_empty() {
+                        self.transition(st, pending, cur, after);
+                    }
+                    cur = after as usize;
+                }
+                _ => unreachable!("only frames are dissolved"),
+            }
+        }
+        if run_start < stmts.len() {
+            self.flat_run(st, pending, cur, &stmts[run_start..]);
+        }
+        cur
+    }
+
+    /// Emit a run of statements with no dissolved frame into state `at`.
+    fn flat_run(&self, st: &mut [CodeWriter], pending: &mut [bool], at: usize, stmts: &[Stmt]) {
+        let free = self.emit_body(&mut st[at], stmts, pending[at]);
+        if !free.is_empty() {
+            pending[at] = true;
+        }
+    }
+
     fn return_stmt(&self, w: &mut CodeWriter, values: &[Expr]) {
         match values.len() {
             0 => {}
@@ -2748,6 +3036,10 @@ impl<'a> Gen<'a> {
                         self.temp_ref(*dst),
                         self.temp_ref(*src)
                     ));
+                }
+                if let Some(state) = self.state_of(*label) {
+                    self.jump_line(w, state);
+                    return;
                 }
                 // `is_loop` is irrelevant.
                 // The loop trailer turns `_br == <loop id>` into a `continue`.
@@ -3434,5 +3726,74 @@ mod units {
             String::from_utf8_lossy(&out.stderr)
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// The shape of a split function's control flow.
+/// That shape is what HotSpot can compile well; the e2e app cases check that it runs correctly.
+#[cfg(test)]
+mod split {
+    use super::*;
+
+    fn convert(wat: &str) -> String {
+        let bytes = wat::parse_str(wat).expect("parse wat");
+        let module = dewasm_core::build_module(&bytes).expect("build module");
+        generate_program_with_units(&module, "M").unwrap().0
+    }
+
+    /// A `br_table` tower `depth` blocks deep whose table names every level.
+    /// Each level ends in enough statements that the function is split into part methods.
+    fn split_tower(depth: usize) -> String {
+        let opens = (0..depth)
+            .map(|i| format!("(block $l{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let targets = (0..depth)
+            .rev()
+            .map(|i| format!("$l{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let pad = "(local.set 1 (i32.add (i32.mul (local.get 1) (i32.const 3)) (i32.const 1)))";
+        let level_end = format!(") {}", pad.repeat(SPLIT_THRESHOLD / depth));
+        format!(
+            "(module (func (export \"f\") (param i32) (result i32) (local i32) \
+             {opens} (br_table {targets} (local.get 0)) {closes} (local.get 1)))",
+            closes = level_end.repeat(depth)
+        )
+    }
+
+    #[test]
+    fn deep_crossing_in_a_split_function_dispatches_by_state() {
+        let src = convert(&split_tower(flat::DEEP_CROSSING + 2));
+        assert!(src.contains("int state;"), "no state in the frame:\n{src}");
+        assert!(src.contains("switch (f.state) {"), "no dispatch:\n{src}");
+        let jump = regex::Regex::new(&format!(r"f\.state = \d+; f\.br = {STATE_JUMP};")).unwrap();
+        assert!(jump.is_match(&src), "no transition:\n{src}");
+        assert!(
+            src.contains(&format!("if (f.br != {STATE_JUMP}) break;")),
+            "no dispatch exit"
+        );
+    }
+
+    #[test]
+    fn shallow_crossing_in_a_split_function_keeps_the_register() {
+        let src = convert(&split_tower(flat::DEEP_CROSSING - 1));
+        assert!(
+            src.contains("static final class Frame"),
+            "not split:\n{src}"
+        );
+        assert!(
+            !src.contains("int state;"),
+            "dispatches without a deep crossing:\n{src}"
+        );
+    }
+
+    #[test]
+    fn split_sequence_ends_once_a_branch_is_pending() {
+        let src = convert(&split_tower(flat::DEEP_CROSSING - 1));
+        assert!(
+            src.contains("if (f.br != 0) break seq"),
+            "no early exit:\n{src}"
+        );
     }
 }

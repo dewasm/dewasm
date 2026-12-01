@@ -20,7 +20,6 @@ int grow(int delta) {
         }
         System.arraycopy(d, 0, nd, 0, size);
         d = nd;
-        rewrap();
     }
     size = newSize;
     return old;

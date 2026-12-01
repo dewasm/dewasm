@@ -1,1 +1,1 @@
-long i64_load(long addr) { return bb.getLong(at(addr, 8)); }
+long i64_load(long addr) { return (long) I64.get(d, at(addr, 8)); }

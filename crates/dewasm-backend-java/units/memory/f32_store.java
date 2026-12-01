@@ -1,1 +1,1 @@
-void f32_store(long addr, float v) { bb.putFloat(at(addr, 4), v); }
+void f32_store(long addr, float v) { I32.set(d, at(addr, 4), Float.floatToRawIntBits(v)); }
