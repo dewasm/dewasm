@@ -3,9 +3,9 @@
 // It also holds the `funcref` box for `call_indirect` and the trap/exit/link exception kinds.
 // Generated code refers to these as `Rt.<name>` / `Rt.Fn` / `Rt.Funcref`.
 // A wasm function value uses a boxed calling convention only at the dynamic boundary.
-// That boundary is imports, `call_indirect`, and exports.
+// That boundary is imports, exports, and a `call_indirect` of an entry from another module.
 // There its arguments and result are `Object[]` and `Object`.
-// Direct calls to defined functions stay primitive.
+// Direct calls, and indirect calls to the module's own functions, stay primitive.
 // Helper method names are the wasm instruction names in `snake_case` (legal Java).
 // So a unit id maps 1:1 to its reference, and the units lint stays a direct name match.
 // This matches Go, which also breaks its own naming style there.
@@ -37,15 +37,27 @@ static final class Funcref {
     // The entry reads its owner's parked slots, so `table/tail_slot` only lets that owner park it.
     final Object body;
     final Object owner;
+    // The same function behind its module's interface for this type, or null.
+    // A `call_indirect` of that module calls it without boxing; any other caller uses `fn`.
+    final Object typed;
 
     Funcref(String ty, Fn fn) {
-        this(ty, fn, null, null);
+        this(ty, fn, null, null, null);
+    }
+
+    Funcref(String ty, Fn fn, Object typed) {
+        this(ty, fn, null, null, typed);
     }
 
     Funcref(String ty, Fn fn, Object body, Object owner) {
+        this(ty, fn, body, owner, null);
+    }
+
+    private Funcref(String ty, Fn fn, Object body, Object owner, Object typed) {
         this.ty = ty;
         this.fn = fn;
         this.body = body;
         this.owner = owner;
+        this.typed = typed;
     }
 }

@@ -53,8 +53,8 @@ use dewasm_backend::{
 };
 use dewasm_core::feature::Feature;
 use dewasm_core::ir::{
-    BinOp, BrTarget, CatchClause, ElemItem, ElemKind, ExportKind, Expr, Func, Label, Module, Stmt,
-    Temp, UnOp, ValType,
+    BinOp, BrTarget, CatchClause, ElemItem, ElemKind, ExportKind, Expr, Func, FuncType, Label,
+    Module, Stmt, Temp, UnOp, ValType,
 };
 
 include!(concat!(env!("OUT_DIR"), "/units.rs"));
@@ -103,6 +103,14 @@ const FN_PARTITION_THRESHOLD: usize = 2000;
 /// Defined functions per partition class.
 /// Kept under SQLite's proven single-class function count so no partition's pool overflows.
 const FN_PER_PARTITION: usize = 1500;
+
+/// A function type that `call_indirect` calls through a typed interface.
+struct Sig {
+    /// The structural type key, the same string a table entry carries.
+    key: String,
+    params: Vec<ValType>,
+    results: Vec<ValType>,
+}
 
 /// A branch-register value reserved for "return from the function".
 /// It is distinct from any real label id, since those are small.
@@ -353,6 +361,7 @@ pub fn generate_program_with_units(
         let idx = module.num_imported_funcs() as usize + i;
         gen.function(&mut body, idx as u32, func);
     }
+    gen.emit_signatures(&mut body);
     body.line("");
     gen.emit_invoke_method(&mut body);
     body.line("");
@@ -397,6 +406,7 @@ fn new_gen(
         next_seq: Cell::new(0),
         flat: RefCell::new(None),
         state_tables: RefCell::new(Vec::new()),
+        sigs: RefCell::new(Vec::new()),
         mv_counter: Cell::new(0),
         cur_base: RefCell::new(String::new()),
         cur_frame_ty: RefCell::new(String::new()),
@@ -455,6 +465,7 @@ fn generate_source(module: &Module, opts: &GenOptions) -> Result<String> {
             gen.function(&mut body, (num_imported + i) as u32, func);
         }
     }
+    gen.emit_signatures(&mut body);
 
     let standalone = opts.mode == Mode::Standalone;
     let wasi = wasi_bundled(module, opts.default_wasi, bundler());
@@ -804,6 +815,9 @@ struct Gen<'a> {
     /// The current function's `br_table` state tables, as decimal lists.
     /// They live in its frame class, so they add no constants to the class of its methods.
     state_tables: RefCell<Vec<String>>,
+    /// The function types `call_indirect` calls without boxing.
+    /// Each becomes the interface `Sig{k}` with its `ref{k}`/`ci{k}` helpers (`emit_signatures`).
+    sigs: RefCell<Vec<Sig>>,
     /// Monotonic counter for the temps (`__mvN`) that unpack a multi-value result.
     mv_counter: Cell<usize>,
     /// Base name (`f47`) and frame type (`Frame47`) of the current function.
@@ -1809,6 +1823,110 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// The index of this module's interface for `ty`, registered on first use.
+    /// None for a multi-value type, whose results travel as an `Object[]` anyway.
+    fn sig_index(&self, ty: &FuncType) -> Option<usize> {
+        if ty.results.len() > 1 {
+            return None;
+        }
+        let key = type_key(ty, ty_suffix);
+        let mut sigs = self.sigs.borrow_mut();
+        if let Some(k) = sigs.iter().position(|sig| sig.key == key) {
+            return Some(k);
+        }
+        sigs.push(Sig {
+            key,
+            params: ty.params.clone(),
+            results: ty.results.clone(),
+        });
+        Some(sigs.len() - 1)
+    }
+
+    /// A defined function as a lambda of its type's interface.
+    fn typed_value(&self, func_idx: u32) -> String {
+        let n = self.module.func_type(func_idx).params.len();
+        let params = (0..n)
+            .map(|k| format!("__p{k}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("({params}) -> {}", self.defined_call(func_idx, &params))
+    }
+
+    /// Each typed function type's interface and helpers.
+    /// `ref{k}` builds a table entry with a boxed `Fn` that adapts the typed one.
+    /// That adapter is one lambda site for the whole type, not one per entry.
+    /// `ci{k}` calls an entry, boxing only for an entry from another module or the host.
+    fn emit_signatures(&self, w: &mut CodeWriter) {
+        for (
+            k,
+            Sig {
+                key,
+                params,
+                results,
+            },
+        ) in self.sigs.borrow().iter().enumerate()
+        {
+            let ret = ret_slot_ty(results);
+            let decls = params
+                .iter()
+                .enumerate()
+                .map(|(i, t)| format!("{} a{i}", jtype(*t)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let names = (0..params.len())
+                .map(|i| format!("a{i}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let unboxed = params
+                .iter()
+                .enumerate()
+                .map(|(i, t)| unbox(*t, &format!("__a[{i}]")))
+                .collect::<Vec<_>>()
+                .join(", ");
+            w.line("");
+            w.line(format!("interface Sig{k} {{ {ret} call({decls}); }}"));
+            w.line("");
+            w.line(format!("static Rt.Funcref ref{k}(Sig{k} t) {{"));
+            w.indent();
+            let adapt = if results.is_empty() {
+                format!("__a -> {{ t.call({unboxed}); return null; }}")
+            } else {
+                format!("__a -> t.call({unboxed})")
+            };
+            w.line(format!(
+                "return new Rt.Funcref({}, {adapt}, t);",
+                java_string(key)
+            ));
+            w.dedent();
+            w.line("}");
+            w.line("");
+            let sep = if params.is_empty() { "" } else { ", " };
+            w.line(format!("static {ret} ci{k}(Rt.Funcref r{sep}{decls}) {{"));
+            w.indent();
+            w.line(format!("if (r.typed instanceof Sig{k}) {{"));
+            w.indent();
+            let typed = format!("((Sig{k}) r.typed).call({names})");
+            let boxed = format!("r.fn.invoke(new Object[]{{{names}}})");
+            match results.first() {
+                None => {
+                    w.line(format!("{typed};"));
+                    w.line("return;");
+                    w.dedent();
+                    w.line("}");
+                    w.line(format!("{boxed};"));
+                }
+                Some(t) => {
+                    w.line(format!("return {typed};"));
+                    w.dedent();
+                    w.line("}");
+                    w.line(format!("return {};", unbox(*t, &boxed)));
+                }
+            }
+            w.dedent();
+            w.line("}");
+        }
+    }
+
     fn elem_item(&self, item: &ElemItem) -> String {
         match item {
             ElemItem::Func(func_idx) => {
@@ -1819,6 +1937,13 @@ impl<'a> Gen<'a> {
                     ),
                     None => String::new(),
                 };
+                // An imported function stays boxed: it is already an `Rt.Fn` value.
+                let defined = *func_idx as usize >= self.module.imported_funcs.len();
+                if body.is_empty() && defined {
+                    if let Some(k) = self.sig_index(self.module.func_type(*func_idx)) {
+                        return format!("ref{k}({})", self.typed_value(*func_idx));
+                    }
+                }
                 format!(
                     "new Rt.Funcref({}, {}{body})",
                     java_string(&self.func_type_symbol(*func_idx)),
@@ -2602,6 +2727,20 @@ impl<'a> Gen<'a> {
                 args,
                 results,
             } => {
+                let ty = &self.module.types[*type_idx as usize];
+                if let Some(k) = self.sig_index(ty) {
+                    self.use_unit("table/ref");
+                    let mut call_args = vec![format!(
+                        "{}.ref({}, {})",
+                        self.iref(&format!("t{table_index}")),
+                        self.expr(index),
+                        java_string(&self.type_symbol(*type_idx))
+                    )];
+                    call_args.extend(args.iter().map(|a| self.expr(a)));
+                    let call = format!("ci{k}({})", call_args.join(", "));
+                    w.line(self.assign_results(results, call));
+                    return;
+                }
                 self.use_unit("table/call");
                 let boxed = args
                     .iter()
@@ -3867,6 +4006,52 @@ mod split {
         assert!(
             src.contains("if (f.br != 0) break seq"),
             "no early exit:\n{src}"
+        );
+    }
+}
+
+/// The shape of `call_indirect`: typed within a module, boxed only at the boundary.
+#[cfg(test)]
+mod typed_calls {
+    use super::*;
+
+    fn convert(wat: &str) -> String {
+        let bytes = wat::parse_str(wat).expect("parse wat");
+        let module = dewasm_core::build_module(&bytes).expect("build module");
+        generate_program_with_units(&module, "M").unwrap().0
+    }
+
+    const TABLE: &str = "(module \
+        (type $t (func (param i32) (result i32))) \
+        (import \"env\" \"h\" (func $h (type $t))) \
+        (table 2 funcref) (elem (i32.const 0) $f $h) \
+        (func $f (type $t) (local.get 0)) \
+        (func (export \"g\") (param i32 i32) (result i32) \
+          (call_indirect (type $t) (local.get 0) (local.get 1))))";
+
+    #[test]
+    fn call_indirect_calls_the_typed_entry() {
+        let src = convert(TABLE);
+        assert!(
+            src.contains("interface Sig0 { int call(int a0); }"),
+            "no interface:\n{src}"
+        );
+        assert!(
+            src.contains("= ci0(t0.ref(l1, "),
+            "the call is boxed:\n{src}"
+        );
+        assert!(
+            src.contains("ref0((__p0) -> f1(__p0))"),
+            "the entry is not typed:\n{src}"
+        );
+    }
+
+    #[test]
+    fn an_imported_entry_stays_boxed() {
+        let src = convert(TABLE);
+        assert!(
+            src.contains("new Rt.Funcref(\"i32->i32\", (Rt.Fn) if0)"),
+            "{src}"
         );
     }
 }
