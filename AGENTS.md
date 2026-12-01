@@ -147,7 +147,7 @@ Each rule is stated here in full; the cited decision holds its reasons and rejec
 
   | Backend | Decisions |
   | --- | --- |
-  | Ruby | 4, 18, 42 to 44, 58, 60, 65, 72, 75, 76, 78, 79 |
+  | Ruby | 4, 18, 42 to 44, 58, 60, 65, 72, 75, 76, 78, 79, 107 |
   | Bash | 5, 11 to 13, 18, 34, 35, 51, 52 |
   | Python | 18, 28, 75, 76, 78, 79 |
   | Go | 18, 29 |
