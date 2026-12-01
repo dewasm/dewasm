@@ -396,6 +396,7 @@ fn new_gen(
         next_part: Cell::new(0),
         next_seq: Cell::new(0),
         flat: RefCell::new(None),
+        state_tables: RefCell::new(Vec::new()),
         mv_counter: Cell::new(0),
         cur_base: RefCell::new(String::new()),
         cur_frame_ty: RefCell::new(String::new()),
@@ -800,6 +801,9 @@ struct Gen<'a> {
     /// The current split function's dispatch plan, when it holds a deep enough crossing.
     /// `branch()` consults it to address a dissolved label by state.
     flat: RefCell<Option<flat::Plan>>,
+    /// The current function's `br_table` state tables, as decimal lists.
+    /// They live in its frame class, so they add no constants to the class of its methods.
+    state_tables: RefCell<Vec<String>>,
     /// Monotonic counter for the temps (`__mvN`) that unpack a multi-value result.
     mv_counter: Cell<usize>,
     /// Base name (`f47`) and frame type (`Frame47`) of the current function.
@@ -1931,25 +1935,7 @@ impl<'a> Gen<'a> {
                 flat::DEEP_CROSSING,
             );
             let dispatch = self.flat.borrow().is_some();
-            // Frame class: all locals + temps + the branch/return registers.
-            w.line(format!("static final class Frame{idx} {{"));
-            w.indent();
-            for (i, t) in local_types.iter().enumerate() {
-                w.line(format!("{} l{i};", jtype(*t)));
-            }
-            for t in &func.temps {
-                w.line(format!("{} {};", jtype(t.ty), temp_name(*t)));
-            }
-            w.line("int br;");
-            if dispatch {
-                w.line("int state;");
-            }
-            if has_result {
-                w.line(format!("{ret_ty} ret;"));
-            }
-            w.dedent();
-            w.line("}");
-
+            self.state_tables.borrow_mut().clear();
             let params_str = (0..nparams)
                 .map(|i| format!("{} p{i}", jtype(local_types[i])))
                 .collect::<Vec<_>>()
@@ -1977,6 +1963,36 @@ impl<'a> Gen<'a> {
                 w.raw(&def);
             }
             *self.flat.borrow_mut() = None;
+            // Frame class: all locals + temps + the branch/return registers.
+            // It comes last, since the body adds its state tables.
+            w.line(format!("static final class Frame{idx} {{"));
+            w.indent();
+            for (i, t) in local_types.iter().enumerate() {
+                w.line(format!("{} l{i};", jtype(*t)));
+            }
+            for t in &func.temps {
+                w.line(format!("{} {};", jtype(t.ty), temp_name(*t)));
+            }
+            w.line("int br;");
+            if dispatch {
+                w.line("int state;");
+            }
+            if has_result {
+                w.line(format!("{ret_ty} ret;"));
+            }
+            let tables = std::mem::take(&mut *self.state_tables.borrow_mut());
+            if !tables.is_empty() {
+                self.use_unit("rt/int_table");
+                w.line("static final int[][] T = {");
+                w.indent();
+                for list in &tables {
+                    w.line(format!("Rt.int_table(\"{list}\"),"));
+                }
+                w.dedent();
+                w.line("};");
+            }
+            w.dedent();
+            w.line("}");
         } else {
             let params_str = (0..nparams)
                 .map(|i| format!("{} l{i}", jtype(local_types[i])))
@@ -2540,6 +2556,10 @@ impl<'a> Gen<'a> {
                     self.branch(w, default);
                     return;
                 }
+                if let Some((states, otherwise)) = self.state_table(targets, default) {
+                    self.state_table_jump(w, index, &states, otherwise);
+                    return;
+                }
                 let groups = self.br_table_groups(targets);
                 if groups.len() > 1 && self.split.get() {
                     self.emit_br_table_parts(w, index, targets, default, &groups);
@@ -2799,6 +2819,45 @@ impl<'a> Gen<'a> {
             .borrow()
             .as_ref()
             .and_then(|p| p.state_of.get(&label).copied())
+    }
+
+    /// The states of a `br_table` whose every target is addressed by state and moves no value.
+    /// Returns the states of the targets in order, and the state of the default.
+    fn state_table(&self, targets: &[BrTarget], default: &BrTarget) -> Option<(Vec<u32>, u32)> {
+        let state = |t: &BrTarget| match t {
+            BrTarget::Label { label, assigns, .. } if assigns.is_empty() => self.state_of(*label),
+            _ => None,
+        };
+        let states = targets.iter().map(state).collect::<Option<Vec<_>>>()?;
+        Some((states, state(default)?))
+    }
+
+    /// A `br_table` over dispatch states, as one transition that looks its state up in a table.
+    /// The dispatch loop then makes the only indirect jump.
+    /// A `switch` here would add a second one, and an interpreter loop pays both per instruction.
+    fn state_table_jump(&self, w: &mut CodeWriter, index: &Expr, states: &[u32], otherwise: u32) {
+        let list = states
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        let k = {
+            let mut tables = self.state_tables.borrow_mut();
+            tables.push(list);
+            tables.len() - 1
+        };
+        let table = format!("{}.T[{k}]", self.cur_frame_ty.borrow());
+        let i = format!("{}_i{k}", self.cur_base.borrow());
+        let n = states.len();
+        w.line("{");
+        w.indent();
+        w.line(format!("int {i} = {};", self.expr(index)));
+        w.line(format!(
+            "f.state = Integer.compareUnsigned({i}, {n}) < 0 ? {table}[{i}] : {otherwise};"
+        ));
+        w.line(format!("{} = {STATE_JUMP};", self.br()));
+        w.dedent();
+        w.line("}");
     }
 
     /// A transition: the target goes in `f.state`, and `STATE_JUMP` skips to the dispatch loop.
@@ -3772,6 +3831,20 @@ mod split {
         assert!(
             src.contains(&format!("if (f.br != {STATE_JUMP}) break;")),
             "no dispatch exit"
+        );
+    }
+
+    #[test]
+    fn br_table_over_states_looks_its_state_up() {
+        let src = convert(&split_tower(flat::DEEP_CROSSING + 2));
+        assert!(
+            src.contains("static final int[][] T = {"),
+            "no state table:\n{src}"
+        );
+        assert!(src.contains(".T[0]["), "the table is not looked up:\n{src}");
+        assert!(
+            !src.contains("switch (f.l0)"),
+            "the table still switches:\n{src}"
         );
     }
 
