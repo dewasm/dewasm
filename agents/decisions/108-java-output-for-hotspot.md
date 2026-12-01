@@ -1,10 +1,10 @@
-# Decision 108: Java Split Functions Are Shaped for HotSpot's Compiler
+# Decision 108: Java Output Is Shaped for HotSpot's Compiler
 
 Status: **Accepted, 2026-12-01.**
-Implemented in [`crates/dewasm-backend-java/src/lib.rs`](../../crates/dewasm-backend-java/src/lib.rs) and [`units/memory/`](../../crates/dewasm-backend-java/units/memory/).
+Implemented in [`crates/dewasm-backend-java/src/lib.rs`](../../crates/dewasm-backend-java/src/lib.rs) and its [`units/`](../../crates/dewasm-backend-java/units/).
 Refines [decision 30](30-java-backend-lowering.md).
 Its split into part methods sharing a frame object stays; how the parts are called changes.
-Its `ByteBuffer` view of linear memory is replaced.
+Its `ByteBuffer` view of linear memory is replaced, and a module calls its own table entries typed.
 
 ## Context
 
@@ -38,6 +38,17 @@ A method stays under 8000 bytes, not just under the 64 KB limit of the class fil
   So the guards skip the rest of the state, across part methods, as they skip after a return.
   The loop leaves on any other value: `-1` is the return.
   Over 256 states, the `switch` dispatches on the high bits into nested `switch` methods.
+- **A `br_table` over dispatch states looks the state up in a table.**
+  It applies when every target is a state and moves no value.
+  An interpreter loop then makes one indirect jump per instruction instead of two.
+  The tables of a function live in its frame class, built once from decimal lists.
+  So they add one field reference to the class of the part methods, not one per table.
+- **A module calls its own table entries through typed interfaces.**
+  Each function type with at most one result gets an interface `Sig{k}` and helpers.
+  An entry of a defined function carries it behind that interface, and `call_indirect` calls it unboxed.
+  An entry from another module or the host fails the type check and goes through the boxed `Fn`.
+  The boxed `Fn` of an entry adapts the typed one through one lambda site per type.
+  So building a table creates no more lambda classes than before.
 - **Linear memory is read through `MethodHandles.byteArrayViewVarHandle` views of the `byte[]`.**
   `ByteBuffer.checkIndex` alone took 10.6% of the samples after the first change.
 
@@ -49,19 +60,23 @@ The sqlite3 script with 400,000 rows, measured after each change:
 | A sequence ends at a pending branch | 2.50 s | 0.45 s |
 | Memory through `VarHandle` | 2.23 s | 0.39 s |
 | Deep crossings dispatch by state | 1.64 s | 0.26 s |
+| State tables | 1.60 s | 0.25 s |
+| Typed `call_indirect` | 1.57 s | 0.25 s |
 
 `cargo xtask record-speed dewasm-java`, one run before and one after, JDK 25, arm64-darwin:
 
 | Workload | Before | After | Change |
 | --- | --- | --- | --- |
-| `app/sqlite3_query` | 2245.7 ms | 826.2 ms | -63.2% |
-| `app/sqlite3_mod_query` | 2171.2 ms | 920.0 ms | -57.6% |
-| `app/minigzip` | 488.1 ms | 445.3 ms | -8.8% |
-| `wat/mem_narrow` | 4.4 ns | 3.1 ns | -29.6% |
-| `c/wordcount` | 3.4 ns | 2.9 ns | -14.5% |
-| Geometric mean of 22 | | | -11.1% |
+| `app/sqlite3_query` | 2245.7 ms | 794.4 ms | -64.6% |
+| `app/sqlite3_mod_query` | 2171.2 ms | 911.7 ms | -58.0% |
+| `wat/call_indirect` | 47.8 ns | 21.6 ns | -54.8% |
+| `wat/mem_narrow` | 4.4 ns | 3.0 ns | -31.4% |
+| `c/wordcount` | 3.4 ns | 2.9 ns | -13.5% |
+| `c/sha256` | 568.2 ns | 492.5 ns | -13.3% |
+| Geometric mean of 22 | | | -15.0% |
 
-Every other workload moved by less than 4.1%.
+Every other workload moved by less than 5.3%.
+`app/cowsay` read +4.0%, but its median of 10 alternating runs went from 87 to 85.5 ms.
 
 ## Rejected alternatives
 
@@ -73,15 +88,25 @@ Every other workload moved by less than 4.1%.
 - **A transition that jumps with `continue`.**
   Java rejects a statement after a jump as unreachable, and a part method cannot reach the loop.
   The `f.br` value works across part methods with the guards that already exist.
+- **One `switch` of up to 512 states.**
+  It lets C2 inline the small states into the dispatch loop, which shortens a long run.
+  The converted unkernel ran a guest loop in 9.4 s instead of 10.3 s.
+  But C2 compiles a case it has not seen as an uncommon trap.
+  A new case then recompiles the whole method.
+  For sqlite3 that meant 5662 bytes, and the 100,000-row script went from 0.83 to 0.96 s.
+  The unkernel shell prompt came 0.3 s later.
+- **Frame fields copied into locals inside each part.**
+  A part reloads `f` after every call it makes, which locals would avoid.
+  The copies on entry and exit cost more: the sqlite3 script took 1.77 s instead of 1.64 s.
 - **Globals as primitive fields.**
   The boxed global behind the stack pointer showed in the profile as `Integer.valueOf`.
   Making it an `int` field left the sqlite3 script at the same time.
 
 ## Consequences
 
-- Positive: the sqlite3 workloads run 2.4 to 2.7 times faster, and no workload became slower by 5%.
+- Positive: the sqlite3 workloads run 2.4 to 2.8 times faster, and `call_indirect` 2.2 times.
 - Negative: a split function holds more methods, one per state on top of its parts.
   `sqlite3VdbeExec` went from 376 part methods to 480.
-- Carry-over: imports and `call_indirect` still pass `Object[]`, so their arguments are boxed.
-  `wat/call_indirect` is the slowest microbenchmark against `wasmtime`, and the next candidate.
-  A function that is not split keeps the register relay of decision 30 inside one method.
+- Carry-over: imports and exports still pass `Object[]`, so their arguments are boxed.
+  An interpreter loop still pays a method return, a `switch` and a call per state transition.
+  The 512-state `switch` above is the measured option for that, against a later first answer.

@@ -10,9 +10,10 @@ The implementation covers:
 - the class-splitting scheme that lets the large apps convert and run.
   Those apps are `qjs`, sqlite3, `ripgrep`, CPython, and CRuby.
 
-[Decision 108](108-java-split-functions-for-hotspot.md) changed how the part methods are called.
+[Decision 108](108-java-output-for-hotspot.md) changed how the part methods are called.
 A sequence of parts now ends at a pending branch, and a deep crossing dispatches by state.
 It also replaced the `ByteBuffer` view of linear memory with `VarHandle` views.
+And a module now calls its own table entries without boxing.
 
 Numeric conventions are [decision 2](2-numeric-semantics.md)'s.
 Java is statically typed with native fixed-width integers and floats.
