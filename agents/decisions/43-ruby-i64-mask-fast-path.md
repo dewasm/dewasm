@@ -6,6 +6,8 @@ Refines the masked-unsigned i64 lowering.
 The numeric conventions of [decision 2](2-numeric-semantics.md) are unchanged.
 [Decision 71](71-mask-elision-modular-consumers.md) skips some `m64` sites entirely.
 Those are sites whose consumer is modular and whose bound guard holds.
+[Decision 107](107-ruby-fixnum-first-i64-bounds.md) changed the helper's tests to a fixnum bound first.
+The helper and its call sites below stand.
 
 ## Context
 
