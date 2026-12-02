@@ -27,7 +27,7 @@ The entry then records that evidence so the investigation is not repeated.
 
 | App | Source | Wasm features beyond baseline | Verdict |
 | --- | --- | --- | --- |
-| `cowsay.wasm` 0.3.0 (`cowsay` 3.8.4 in C) | our own release, at a fixed version in `setup.sh` | none | ✅ in scope (shipping) |
+| `cowsay.wasm` 0.4.0 (`cowsay` 3.8.4 in C) | our own release, at a fixed version in `setup.sh` | none | ✅ in scope (shipping) |
 | `quickjs-ng` v0.18.0 | fixed version in `setup.sh` | reference-types *encoding only*¹ | ✅ in scope (shipping, **deepened**³) |
 | sqlite3 3.54.1 (three shapes) | fixed version in `setup.sh` | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, **deepened**⁴) |
 | CPython 3.14.9 | fixed version in `setup.sh` | none | ✅ in scope (shipping, **executes on every backend**⁵) |
