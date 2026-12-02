@@ -10,8 +10,9 @@ The limit is 600 s, or 3600 s in a run with the `ultra` category, the same for a
 
 These four suites build each program with `codon build`, `spinel`, `go build`, or `javac`.
 That build had no bound.
-No `ultra` run of Codon or Spinel has finished.
+No `ultra` run of Codon has finished.
 A Codon `ultra` run on 2026-12-02 was stopped by hand.
+Spinel's `ultra` run on the same day finished in 242 s.
 The compilers can stay in one build for a very long time:
 
 - `codon build` grows faster than the size of a function ([decision 94](94-codon-backend-lowering.md)).
@@ -77,8 +78,8 @@ It never decides which cases run; the category does.
 - Positive: an `ultra` run ends, and a build that never ends costs one limit.
 - Negative: a loaded host can push a real build past the limit.
   The message names `$DEWASM_BUILD_TIMEOUT`, and a rerun of that case with a larger value passes.
-- Negative: no `ultra` run of Codon or Spinel has finished yet.
-  So 3600 s is not measured against their largest builds.
+- Negative: no `ultra` run of Codon has finished yet.
+  So 3600 s is not measured against its largest builds.
   The first finished run is the evidence to keep it or change it.
 - Negative: Spinel's own files of a killed build, `spinel_out_*.c` and its object file, stay in `$TMPDIR`.
 - Carry-over: a few tests build one small fixed program with no limit.
