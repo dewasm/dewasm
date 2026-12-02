@@ -1,1 +1,1 @@
-long i64_load8_u(long addr) { return bb.get(at(addr, 1)) & 0xFFL; }
+long i64_load8_u(long addr) { return d[at(addr, 1)] & 0xFFL; }

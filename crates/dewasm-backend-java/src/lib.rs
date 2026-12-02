@@ -28,7 +28,11 @@
 //!   A function whose estimated size crosses a threshold is emitted in split form.
 //!   Its locals/temps/`br`/`ret` are hoisted to a per-call **frame object**.
 //!   Its body is split into numbered `part` methods sharing that frame.
-//!   Control flow is data (`_br`), so the parts are just called in order.
+//!   Control flow is data (`_br`), so the parts are called in order.
+//!   A sequence of parts ends at the first part that leaves a branch pending.
+//! - A split function with a deep enough crossing dissolves those frames into a state machine.
+//!   Each state is a part method, and a loop dispatches on `f.state` (see [`flat`]).
+//!   HotSpot compiles a method only under 8000 bytes, so neither shape relies on large methods.
 //!   Data segments over the 64KB string-literal limit become chunked Base64 (`Rt.data_from_b64`).
 //!
 //! The runtime is built from per-method units referenced as `Rt.<name>`/`Memory`/`Table`/`WASI`.
@@ -43,14 +47,14 @@ use std::sync::OnceLock;
 use anyhow::Result;
 use dewasm_backend::{
     check_module_support, comparison, is_boolean, is_ident, is_wasi_module, load_method,
-    local_runs, module_name_error, stmts_use_tail_calls, store_method, type_key, wasi_bundled,
-    Backend, CodeWriter, CompareOperands, GenOptions, Mode, OutputFile, RuntimeBundler,
-    RuntimeScope, SupportStatus,
+    local_runs, module_name_error, stmts_use_tail_calls, store_method, terminates, type_key,
+    wasi_bundled, Backend, CodeWriter, CompareOperands, GenOptions, Mode, OutputFile,
+    RuntimeBundler, RuntimeScope, SupportStatus,
 };
 use dewasm_core::feature::Feature;
 use dewasm_core::ir::{
-    BinOp, BrTarget, CatchClause, ElemItem, ElemKind, ExportKind, Expr, Func, Label, Module, Stmt,
-    Temp, UnOp, ValType,
+    BinOp, BrTarget, CatchClause, ElemItem, ElemKind, ExportKind, Expr, Func, FuncType, Label,
+    Module, Stmt, Temp, UnOp, ValType,
 };
 
 include!(concat!(env!("OUT_DIR"), "/units.rs"));
@@ -100,10 +104,45 @@ const FN_PARTITION_THRESHOLD: usize = 2000;
 /// Kept under SQLite's proven single-class function count so no partition's pool overflows.
 const FN_PER_PARTITION: usize = 1500;
 
+/// A function type that `call_indirect` calls through a typed interface.
+struct Sig {
+    /// The structural type key, the same string a table entry carries.
+    key: String,
+    params: Vec<ValType>,
+    results: Vec<ValType>,
+    /// The defined functions of this type that table entries hold, listed by id.
+    /// An entry is a `Fn{k}` holding the id, and `Fn{k}.call` switches on it.
+    funcs: Vec<u32>,
+    ids: HashMap<u32, usize>,
+}
+
+/// The most functions one `switch` of a `Fn{k}` class calls.
+/// A type with more entries spreads them over `Fn{k}c{j}` classes of this many.
+/// At about 12 bytes a case, each `switch` method stays under HotSpot's 8000-byte limit.
+const FN_CASES: usize = 512;
+
 /// A branch-register value reserved for "return from the function".
 /// It is distinct from any real label id, since those are small.
 /// Emitted as `-1`.
 const RETURN_SENTINEL: u32 = u32::MAX;
+
+/// The branch-register value of a pending dispatch transition, with the target in `f.state`.
+/// It matches no label, so it skips every statement up to the dispatch loop, as a return does.
+const STATE_JUMP: i32 = -2;
+
+/// The most cases one dispatch `switch` holds.
+/// A larger machine dispatches through nested switches over the state's high bits.
+/// That keeps every dispatch method under HotSpot's 8000-byte limit for JIT compilation.
+const DISPATCH_FANOUT: usize = 256;
+
+/// Flat dispatch, shared with the Ruby and Python backends ([`dewasm_backend::flat`]).
+/// Only the threshold below is this backend's own.
+mod flat {
+    pub use dewasm_backend::flat::*;
+
+    /// Crossing depth from which a branch in a split function is addressed by state.
+    pub const DEEP_CROSSING: usize = 16;
+}
 
 /// The runtime unit bundler for Java (see `crates/dewasm-backend-java/units/`).
 /// Each scope is a *top-level* package-private class that wraps its unit bodies.
@@ -331,6 +370,7 @@ pub fn generate_program_with_units(
         let idx = module.num_imported_funcs() as usize + i;
         gen.function(&mut body, idx as u32, func);
     }
+    gen.emit_signatures(&mut body);
     body.line("");
     gen.emit_invoke_method(&mut body);
     body.line("");
@@ -372,6 +412,12 @@ fn new_gen(
         uses: RefCell::new(BTreeSet::new()),
         split: Cell::new(false),
         next_part: Cell::new(0),
+        next_seq: Cell::new(0),
+        flat: RefCell::new(None),
+        state_tables: RefCell::new(Vec::new()),
+        sigs: RefCell::new(Vec::new()),
+        state_edges: RefCell::new(Vec::new()),
+        emitting_state: Cell::new(0),
         mv_counter: Cell::new(0),
         cur_base: RefCell::new(String::new()),
         cur_frame_ty: RefCell::new(String::new()),
@@ -430,6 +476,7 @@ fn generate_source(module: &Module, opts: &GenOptions) -> Result<String> {
             gen.function(&mut body, (num_imported + i) as u32, func);
         }
     }
+    gen.emit_signatures(&mut body);
 
     let standalone = opts.mode == Mode::Standalone;
     let wasi = wasi_bundled(module, opts.default_wasi, bundler());
@@ -771,6 +818,22 @@ struct Gen<'a> {
     split: Cell<bool>,
     /// Part-method counter for the current function.
     next_part: Cell<usize>,
+    /// Counter for the labels of the current function's split statement sequences.
+    next_seq: Cell<usize>,
+    /// The current split function's dispatch plan, when it holds a deep enough crossing.
+    /// `branch()` consults it to address a dissolved label by state.
+    flat: RefCell<Option<flat::Plan>>,
+    /// The current function's `br_table` state tables, as decimal lists.
+    /// They live in its frame class, so they add no constants to the class of its methods.
+    state_tables: RefCell<Vec<String>>,
+    /// The function types `call_indirect` calls without boxing.
+    /// Each becomes the interface `Sig{k}` with its `ref{k}`/`ci{k}` helpers (`emit_signatures`).
+    sigs: RefCell<Vec<Sig>>,
+    /// The transitions of the current dispatch, as (from state, to state), in emission order.
+    /// They decide the state numbering (`dispatch_order`).
+    state_edges: RefCell<Vec<(u32, u32)>>,
+    /// The state whose body is being emitted, the source of the transitions it holds.
+    emitting_state: Cell<u32>,
     /// Monotonic counter for the temps (`__mvN`) that unpack a multi-value result.
     mv_counter: Cell<usize>,
     /// Base name (`f47`) and frame type (`Frame47`) of the current function.
@@ -1001,6 +1064,12 @@ impl<'a> Gen<'a> {
         let n = self.next_part.get();
         self.next_part.set(n + 1);
         format!("{}_p{}", self.cur_base.borrow(), n)
+    }
+
+    fn new_seq_label(&self) -> String {
+        let n = self.next_seq.get();
+        self.next_seq.set(n + 1);
+        format!("seq{n}")
     }
 
     fn push_part(&self, name: &str, body: String) {
@@ -1770,6 +1839,205 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// The index of this module's interface for `ty`, registered on first use.
+    /// None for a multi-value type, whose results travel as an `Object[]` anyway.
+    fn sig_index(&self, ty: &FuncType) -> Option<usize> {
+        if ty.results.len() > 1 {
+            return None;
+        }
+        let key = type_key(ty, ty_suffix);
+        let mut sigs = self.sigs.borrow_mut();
+        if let Some(k) = sigs.iter().position(|sig| sig.key == key) {
+            return Some(k);
+        }
+        sigs.push(Sig {
+            key,
+            params: ty.params.clone(),
+            results: ty.results.clone(),
+            funcs: Vec::new(),
+            ids: HashMap::new(),
+        });
+        Some(sigs.len() - 1)
+    }
+
+    /// A defined function as an instance of its type's `Fn{k}` class, holding its id there.
+    /// One class serves every function of a type.
+    /// A lambda per function would make the JVM spin a class per entry when the table is built.
+    fn typed_value(&self, k: usize, func_idx: u32) -> String {
+        let id = {
+            let mut sigs = self.sigs.borrow_mut();
+            let sig = &mut sigs[k];
+            let next = sig.funcs.len();
+            let id = *sig.ids.entry(func_idx).or_insert(next);
+            if id == next {
+                sig.funcs.push(func_idx);
+            }
+            id
+        };
+        format!("new Fn{k}({}, {id})", self.self_arg())
+    }
+
+    /// The `switch` calling each function of `funcs` by its id, from `first` on.
+    /// Every case returns, so control past the `switch` means an id no entry holds.
+    fn fn_switch(&self, w: &mut CodeWriter, funcs: &[u32], first: usize, names: &str, void: bool) {
+        w.line("switch (id) {");
+        for (i, &func) in funcs.iter().enumerate() {
+            let call = self.defined_call(func, names);
+            if void {
+                w.line(format!("case {}: {call}; return;", first + i));
+            } else {
+                w.line(format!("case {}: return {call};", first + i));
+            }
+        }
+        w.line("}");
+        w.line("throw new IllegalStateException(\"no function \" + id);");
+    }
+
+    /// Each typed function type's interface and helpers.
+    /// `ref{k}` builds a table entry with a boxed `Fn` that adapts the typed one.
+    /// That adapter is one lambda site for the whole type, not one per entry.
+    /// `ci{k}` calls an entry, boxing only for an entry from another module or the host.
+    fn emit_signatures(&self, w: &mut CodeWriter) {
+        let sigs = self.sigs.borrow();
+        for (k, sig) in sigs.iter().enumerate() {
+            let Sig {
+                key,
+                params,
+                results,
+                funcs,
+                ..
+            } = sig;
+            let ret = ret_slot_ty(results);
+            let decls = params
+                .iter()
+                .enumerate()
+                .map(|(i, t)| format!("{} a{i}", jtype(*t)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let names = (0..params.len())
+                .map(|i| format!("a{i}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let unboxed = params
+                .iter()
+                .enumerate()
+                .map(|(i, t)| unbox(*t, &format!("__a[{i}]")))
+                .collect::<Vec<_>>()
+                .join(", ");
+            w.line("");
+            w.line(format!("interface Sig{k} {{ {ret} call({decls}); }}"));
+            w.line("");
+            w.line(format!("static Rt.Funcref ref{k}(Sig{k} t) {{"));
+            w.indent();
+            let adapt = if results.is_empty() {
+                format!("__a -> {{ t.call({unboxed}); return null; }}")
+            } else {
+                format!("__a -> t.call({unboxed})")
+            };
+            w.line(format!(
+                "return new Rt.Funcref({}, {adapt}, t);",
+                java_string(key)
+            ));
+            w.dedent();
+            w.line("}");
+            w.line("");
+            let sep = if params.is_empty() { "" } else { ", " };
+            w.line(format!("static {ret} ci{k}(Rt.Funcref r{sep}{decls}) {{"));
+            w.indent();
+            w.line(format!("if (r.typed instanceof Sig{k}) {{"));
+            w.indent();
+            let typed = format!("((Sig{k}) r.typed).call({names})");
+            let boxed = format!("r.fn.invoke(new Object[]{{{names}}})");
+            match results.first() {
+                None => {
+                    w.line(format!("{typed};"));
+                    w.line("return;");
+                    w.dedent();
+                    w.line("}");
+                    w.line(format!("{boxed};"));
+                }
+                Some(t) => {
+                    w.line(format!("return {typed};"));
+                    w.dedent();
+                    w.line("}");
+                    w.line(format!("return {};", unbox(*t, &boxed)));
+                }
+            }
+            w.dedent();
+            w.line("}");
+            if !funcs.is_empty() {
+                self.emit_fn_class(w, k, &ret, &decls, &names, funcs);
+            }
+        }
+    }
+
+    /// The `Fn{k}` class: the entries of type `k`, told apart by id.
+    fn emit_fn_class(
+        &self,
+        w: &mut CodeWriter,
+        k: usize,
+        ret: &str,
+        decls: &str,
+        names: &str,
+        funcs: &[u32],
+    ) {
+        let module = &self.type_name;
+        let void = ret == "void";
+        let sep = if names.is_empty() { "" } else { ", " };
+        // The calls reach the functions through the held instance.
+        self.elem_capture.set(true);
+        w.line("");
+        w.line(format!("static final class Fn{k} implements Sig{k} {{"));
+        w.indent();
+        w.line(format!("final {module} inst;"));
+        w.line("final int id;");
+        w.line("");
+        w.line(format!("Fn{k}({module} inst, int id) {{"));
+        w.line("\tthis.inst = inst;");
+        w.line("\tthis.id = id;");
+        w.line("}");
+        w.line("");
+        w.line(format!("public {ret} call({decls}) {{"));
+        w.indent();
+        if funcs.len() <= FN_CASES {
+            self.fn_switch(w, funcs, 0, names, void);
+        } else {
+            w.line(format!("switch (id / {FN_CASES}) {{"));
+            for j in 0..funcs.len().div_ceil(FN_CASES) {
+                let call = format!("Fn{k}c{j}.call(inst, id{sep}{names})");
+                if void {
+                    w.line(format!("case {j}: {call}; return;"));
+                } else {
+                    w.line(format!("case {j}: return {call};"));
+                }
+            }
+            w.line("}");
+            w.line("throw new IllegalStateException(\"no function \" + id);");
+        }
+        w.dedent();
+        w.line("}");
+        w.dedent();
+        w.line("}");
+        if funcs.len() > FN_CASES {
+            // Each chunk is its own class, so its calls fill its own constant pool.
+            for (j, chunk) in funcs.chunks(FN_CASES).enumerate() {
+                w.line("");
+                w.line(format!("static final class Fn{k}c{j} {{"));
+                w.indent();
+                w.line(format!(
+                    "static {ret} call({module} inst, int id{sep}{decls}) {{"
+                ));
+                w.indent();
+                self.fn_switch(w, chunk, j * FN_CASES, names, void);
+                w.dedent();
+                w.line("}");
+                w.dedent();
+                w.line("}");
+            }
+        }
+        self.elem_capture.set(false);
+    }
+
     fn elem_item(&self, item: &ElemItem) -> String {
         match item {
             ElemItem::Func(func_idx) => {
@@ -1780,6 +2048,13 @@ impl<'a> Gen<'a> {
                     ),
                     None => String::new(),
                 };
+                // An imported function stays boxed: it is already an `Rt.Fn` value.
+                let defined = *func_idx as usize >= self.module.imported_funcs.len();
+                if body.is_empty() && defined {
+                    if let Some(k) = self.sig_index(self.module.func_type(*func_idx)) {
+                        return format!("ref{k}({})", self.typed_value(k, *func_idx));
+                    }
+                }
                 format!(
                     "new Rt.Funcref({}, {}{body})",
                     java_string(&self.func_type_symbol(*func_idx)),
@@ -1884,27 +2159,19 @@ impl<'a> Gen<'a> {
         let split = self.costs.seq(&func.body) > SPLIT_THRESHOLD;
         self.split.set(split);
         self.next_part.set(0);
+        self.next_seq.set(0);
         *self.cur_base.borrow_mut() = self.func_name(idx);
         *self.cur_frame_ty.borrow_mut() = format!("Frame{idx}");
         self.part_defs.borrow_mut().clear();
 
         if split {
-            // Frame class: all locals + temps + the branch/return registers.
-            w.line(format!("static final class Frame{idx} {{"));
-            w.indent();
-            for (i, t) in local_types.iter().enumerate() {
-                w.line(format!("{} l{i};", jtype(*t)));
-            }
-            for t in &func.temps {
-                w.line(format!("{} {};", jtype(t.ty), temp_name(*t)));
-            }
-            w.line("int br;");
-            if has_result {
-                w.line(format!("{ret_ty} ret;"));
-            }
-            w.dedent();
-            w.line("}");
-
+            *self.flat.borrow_mut() = flat::plan(
+                &func.body,
+                &flat::frames(&func.body, flat::BreakToBlockEnd::Unavailable).paths,
+                flat::DEEP_CROSSING,
+            );
+            let dispatch = self.flat.borrow().is_some();
+            self.state_tables.borrow_mut().clear();
             let params_str = (0..nparams)
                 .map(|i| format!("{} p{i}", jtype(local_types[i])))
                 .collect::<Vec<_>>()
@@ -1918,7 +2185,11 @@ impl<'a> Gen<'a> {
             if has_result {
                 w.line(format!("f.ret = {ret_init};"));
             }
-            self.emit_body(w, &func.body, false);
+            if dispatch {
+                self.emit_dispatch(w, &func.body);
+            } else {
+                self.emit_body(w, &func.body, false);
+            }
             if has_result {
                 w.line("return f.ret;");
             }
@@ -1927,6 +2198,37 @@ impl<'a> Gen<'a> {
             for def in self.part_defs.borrow_mut().drain(..) {
                 w.raw(&def);
             }
+            *self.flat.borrow_mut() = None;
+            // Frame class: all locals + temps + the branch/return registers.
+            // It comes last, since the body adds its state tables.
+            w.line(format!("static final class Frame{idx} {{"));
+            w.indent();
+            for (i, t) in local_types.iter().enumerate() {
+                w.line(format!("{} l{i};", jtype(*t)));
+            }
+            for t in &func.temps {
+                w.line(format!("{} {};", jtype(t.ty), temp_name(*t)));
+            }
+            w.line("int br;");
+            if dispatch {
+                w.line("int state;");
+            }
+            if has_result {
+                w.line(format!("{ret_ty} ret;"));
+            }
+            let tables = std::mem::take(&mut *self.state_tables.borrow_mut());
+            if !tables.is_empty() {
+                self.use_unit("rt/int_table");
+                w.line("static final int[][] T = {");
+                w.indent();
+                for list in &tables {
+                    w.line(format!("Rt.int_table(\"{list}\"),"));
+                }
+                w.dedent();
+                w.line("};");
+            }
+            w.dedent();
+            w.line("}");
         } else {
             let params_str = (0..nparams)
                 .map(|i| format!("{} l{i}", jtype(local_types[i])))
@@ -2060,8 +2362,29 @@ impl<'a> Gen<'a> {
             } else {
                 "f"
             };
-            for name in self.emit_parts(stmts, guarded_in, &mut free) {
+            let parts = self.emit_parts(stmts, guarded_in, &mut free);
+            // A branch that a part leaves pending targets a frame around this whole sequence.
+            // A branch to a frame inside the sequence resolves in the part holding that frame.
+            // So every later part would only skip its statements, and the sequence ends instead.
+            let exits = parts[..parts.len() - 1].iter().any(|(_, pending)| *pending);
+            let label = if exits {
+                self.new_seq_label()
+            } else {
+                String::new()
+            };
+            if exits {
+                w.line(format!("{label}: {{"));
+                w.indent();
+            }
+            for (i, (name, pending)) in parts.iter().enumerate() {
                 w.line(format!("{name}({part_args});"));
+                if *pending && i + 1 < parts.len() {
+                    w.line(format!("if ({} != 0) break {label};", self.br()));
+                }
+            }
+            if exits {
+                w.dedent();
+                w.line("}");
             }
         } else {
             let mut guarded = guarded_in;
@@ -2074,16 +2397,15 @@ impl<'a> Gen<'a> {
 
     /// Split `stmts` into `part` methods in order, each below the threshold.
     /// The `guarded` flag is threaded across the boundaries.
-    /// Parts are called unconditionally in order.
     /// Control flow is carried by the `f.br` register, and each part self-guards.
-    /// So an escaped branch no-ops the rest.
+    /// Each name comes with whether a branch can be pending when its part returns.
     fn emit_parts(
         &self,
         stmts: &[Stmt],
         guarded_in: bool,
         free: &mut BTreeSet<u32>,
-    ) -> Vec<String> {
-        let mut names = Vec::new();
+    ) -> Vec<(String, bool)> {
+        let mut parts = Vec::new();
         let mut w = CodeWriter::new("\t");
         let mut guarded = guarded_in;
         let mut cost = 0usize;
@@ -2092,7 +2414,7 @@ impl<'a> Gen<'a> {
             if cost > 0 && cost + c > SPLIT_THRESHOLD {
                 let name = self.new_part();
                 self.push_part(&name, w.finish());
-                names.push(name);
+                parts.push((name, guarded));
                 w = CodeWriter::new("\t");
                 cost = 0;
             }
@@ -2101,8 +2423,8 @@ impl<'a> Gen<'a> {
         }
         let name = self.new_part();
         self.push_part(&name, w.finish());
-        names.push(name);
-        names
+        parts.push((name, guarded));
+        parts
     }
 
     /// Split a `br_table`'s targets into adjacent case ranges.
@@ -2470,6 +2792,10 @@ impl<'a> Gen<'a> {
                     self.branch(w, default);
                     return;
                 }
+                if let Some((states, otherwise)) = self.state_table(targets, default) {
+                    self.state_table_jump(w, index, &states, otherwise);
+                    return;
+                }
                 let groups = self.br_table_groups(targets);
                 if groups.len() > 1 && self.split.get() {
                     self.emit_br_table_parts(w, index, targets, default, &groups);
@@ -2512,6 +2838,20 @@ impl<'a> Gen<'a> {
                 args,
                 results,
             } => {
+                let ty = &self.module.types[*type_idx as usize];
+                if let Some(k) = self.sig_index(ty) {
+                    self.use_unit("table/ref");
+                    let mut call_args = vec![format!(
+                        "{}.ref({}, {})",
+                        self.iref(&format!("t{table_index}")),
+                        self.expr(index),
+                        java_string(&self.type_symbol(*type_idx))
+                    )];
+                    call_args.extend(args.iter().map(|a| self.expr(a)));
+                    let call = format!("ci{k}({})", call_args.join(", "));
+                    w.line(self.assign_results(results, call));
+                    return;
+                }
                 self.use_unit("table/call");
                 let boxed = args
                     .iter()
@@ -2722,6 +3062,309 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// The dispatch state a branch to `label` lands in.
+    /// It exists when the current function's plan addresses that label by state.
+    fn state_of(&self, label: u32) -> Option<u32> {
+        self.flat
+            .borrow()
+            .as_ref()
+            .and_then(|p| p.state_of.get(&label).copied())
+    }
+
+    /// The states of a `br_table` whose every target is addressed by state and moves no value.
+    /// Returns the states of the targets in order, and the state of the default.
+    fn state_table(&self, targets: &[BrTarget], default: &BrTarget) -> Option<(Vec<u32>, u32)> {
+        let state = |t: &BrTarget| match t {
+            BrTarget::Label { label, assigns, .. } if assigns.is_empty() => self.state_of(*label),
+            _ => None,
+        };
+        let states = targets.iter().map(state).collect::<Option<Vec<_>>>()?;
+        Some((states, state(default)?))
+    }
+
+    /// A `br_table` over dispatch states, as one transition that looks its state up in a table.
+    /// The dispatch loop then makes the only indirect jump.
+    /// A `switch` here would add a second one, and an interpreter loop pays both per instruction.
+    fn state_table_jump(&self, w: &mut CodeWriter, index: &Expr, states: &[u32], otherwise: u32) {
+        let from = self.emitting_state.get();
+        self.state_edges
+            .borrow_mut()
+            .extend(states.iter().chain([&otherwise]).map(|&to| (from, to)));
+        let list = states
+            .iter()
+            .map(|&s| state_token(s))
+            .collect::<Vec<_>>()
+            .join(",");
+        let otherwise = state_token(otherwise);
+        let k = {
+            let mut tables = self.state_tables.borrow_mut();
+            tables.push(list);
+            tables.len() - 1
+        };
+        let table = format!("{}.T[{k}]", self.cur_frame_ty.borrow());
+        let i = format!("{}_i{k}", self.cur_base.borrow());
+        let n = states.len();
+        w.line("{");
+        w.indent();
+        w.line(format!("int {i} = {};", self.expr(index)));
+        w.line(format!(
+            "f.state = Integer.compareUnsigned({i}, {n}) < 0 ? {table}[{i}] : {otherwise};"
+        ));
+        w.line(format!("{} = {STATE_JUMP};", self.br()));
+        w.dedent();
+        w.line("}");
+    }
+
+    /// A transition: the target goes in `f.state`, and `STATE_JUMP` skips to the dispatch loop.
+    fn jump_line(&self, w: &mut CodeWriter, state: u32) {
+        let from = self.emitting_state.get();
+        self.state_edges.borrow_mut().push((from, state));
+        let to = state_token(state);
+        w.line(format!("f.state = {to}; {} = {STATE_JUMP};", self.br()));
+    }
+
+    /// A transition appended by the walk itself, where a branch may already be pending.
+    /// A pending branch wins: it was taken first.
+    fn transition(&self, st: &mut [CodeWriter], pending: &mut [bool], at: usize, state: u32) {
+        self.emitting_state.set(at as u32);
+        if pending[at] {
+            st[at].line(format!("if ({} == 0) {{", self.br()));
+            st[at].indent();
+            self.jump_line(&mut st[at], state);
+            st[at].dedent();
+            st[at].line("}");
+        } else {
+            self.jump_line(&mut st[at], state);
+        }
+        pending[at] = true;
+    }
+
+    /// Emit a split function's body as a dispatch loop over the states of its plan.
+    /// Each state is a part method, and the loop calls the one `f.state` names.
+    /// A state leaves `STATE_JUMP` to go on, or `-1` once the function returns.
+    fn emit_dispatch(&self, w: &mut CodeWriter, body: &[Stmt]) {
+        let n = self.flat.borrow().as_ref().map_or(0, |p| p.nstates) as usize;
+        self.state_edges.borrow_mut().clear();
+        let mut st: Vec<CodeWriter> = (0..n).map(|_| CodeWriter::new("\t")).collect();
+        let mut pending = vec![false; n];
+        let last = self.flat_seq(&mut st, &mut pending, 0, body);
+        if !terminates(body) {
+            // Falling off the body returns: the result, if any, is already in `f.ret`.
+            let br = self.br();
+            if pending[last] {
+                st[last].line(format!("if ({br} == 0) {{ {br} = -1; }}"));
+            } else {
+                st[last].line(format!("{br} = -1;"));
+            }
+        }
+        let mut texts: Vec<String> = st.into_iter().map(|c| c.finish()).collect();
+        thread_jumps(&mut texts, &mut self.state_edges.borrow_mut());
+        let numbering = dispatch_order(n, &self.state_edges.borrow());
+        let mut texts: Vec<Option<String>> = texts
+            .iter()
+            .map(|text| Some(renumber_states(text, &numbering)))
+            .collect();
+        for def in self.part_defs.borrow_mut().iter_mut() {
+            *def = renumber_states(def, &numbering);
+        }
+        for list in self.state_tables.borrow_mut().iter_mut() {
+            *list = renumber_states(list, &numbering);
+        }
+        let mut by_number: Vec<usize> = (0..n).collect();
+        by_number.sort_by_key(|&old| numbering[old]);
+        let names: Vec<String> = by_number
+            .into_iter()
+            .map(|old| {
+                let name = self.new_part();
+                self.push_part(&name, texts[old].take().unwrap_or_default());
+                name
+            })
+            .collect();
+        w.line("while (true) {");
+        w.indent();
+        let direct = self.state_switch(w, &names, 0, n);
+        self.dispatch_epilogue(w, direct, "break");
+        w.dedent();
+        w.line("}");
+    }
+
+    /// The end of one dispatch round: `exit` the loop unless control goes on to another state.
+    /// A state leaves `STATE_JUMP` to go on.
+    /// A nested switch method has already cleared it once its next state lies outside its range.
+    fn dispatch_epilogue(&self, w: &mut CodeWriter, direct: bool, exit: &str) {
+        let br = self.br();
+        if direct {
+            w.line(format!("if ({br} != {STATE_JUMP}) {exit};"));
+            w.line(format!("{br} = 0;"));
+        } else {
+            w.line(format!("if ({br} != 0) {exit};"));
+        }
+    }
+
+    /// A `switch` over `f.state` calling the part method of each state in `lo..hi`.
+    /// Over `DISPATCH_FANOUT` states it switches over the high bits into nested switch methods.
+    /// `lo` is then a multiple of the group size, so each group is one value of those bits.
+    /// A nested switch method loops while the next state stays in its range.
+    /// So a transition inside one group costs no call to the switch method.
+    /// Returns whether the cases call the states directly.
+    fn state_switch(&self, w: &mut CodeWriter, names: &[String], lo: usize, hi: usize) -> bool {
+        let args = if self.partitioned.get() {
+            "inst, f"
+        } else {
+            "f"
+        };
+        let mut group = 1usize;
+        let mut shift = 0u32;
+        while (hi - lo).div_ceil(group) > DISPATCH_FANOUT {
+            group *= DISPATCH_FANOUT;
+            shift += DISPATCH_FANOUT.trailing_zeros();
+        }
+        if group == 1 {
+            w.line("switch (f.state) {");
+            for (k, name) in names[lo..hi].iter().enumerate() {
+                w.line(format!("case {}: {name}({args}); break;", lo + k));
+            }
+            w.line("}");
+            return true;
+        }
+        w.line(format!("switch (f.state >>> {shift}) {{"));
+        let mut start = lo;
+        while start < hi {
+            let end = (start + group).min(hi);
+            let mut sub = CodeWriter::new("\t");
+            sub.line("do {");
+            sub.indent();
+            let direct = self.state_switch(&mut sub, names, start, end);
+            self.dispatch_epilogue(&mut sub, direct, "return");
+            sub.dedent();
+            sub.line(format!("}} while (f.state >= {start} && f.state < {end});"));
+            let name = self.new_part();
+            self.push_part(&name, sub.finish());
+            w.line(format!("case {}: {name}({args}); break;", start >> shift));
+            start = end;
+        }
+        w.line("}");
+        false
+    }
+
+    /// Emit `stmts` into the state machine, splitting at each dissolved frame.
+    /// Statements between the splits go through the ordinary [`Self::emit_body`].
+    /// So surviving frames keep their `f.br` regions and landing markers.
+    /// Returns the state control is in afterwards.
+    ///
+    /// The walk mirrors the Python backend's, but a Java transition does not jump.
+    /// It leaves `STATE_JUMP` pending, and the guards skip the rest of the state.
+    /// `pending[s]` says whether a branch can be pending at the current end of state `s`.
+    /// A state starts with none: the dispatch loop clears `f.br` before entering it.
+    fn flat_seq(
+        &self,
+        st: &mut [CodeWriter],
+        pending: &mut [bool],
+        mut cur: usize,
+        stmts: &[Stmt],
+    ) -> usize {
+        let mut run_start = 0;
+        for (i, stmt) in stmts.iter().enumerate() {
+            let hit = {
+                let p = self.flat.borrow();
+                let p = p.as_ref().expect("flat_seq runs only under a plan");
+                match stmt {
+                    Stmt::Block { label, .. }
+                    | Stmt::Loop { label, .. }
+                    | Stmt::If { label, .. }
+                        if p.dissolved.contains(&label.id) =>
+                    {
+                        Some((p.state_of[&label.id], p.after[&label.id]))
+                    }
+                    _ => None,
+                }
+            };
+            let Some((target, after)) = hit else {
+                continue;
+            };
+            if run_start < i {
+                self.flat_run(st, pending, cur, &stmts[run_start..i]);
+            }
+            run_start = i + 1;
+            match stmt {
+                Stmt::Block { body, .. } => {
+                    cur = self.flat_seq(st, pending, cur, body);
+                    if !terminates(body) {
+                        self.transition(st, pending, cur, after);
+                    }
+                    cur = after as usize;
+                }
+                Stmt::Loop { body, .. } => {
+                    // `target` is the head.
+                    // Entering the loop and taking its back-edge are the same transition.
+                    self.transition(st, pending, cur, target);
+                    cur = self.flat_seq(st, pending, target as usize, body);
+                    if !terminates(body) {
+                        self.transition(st, pending, cur, after);
+                    }
+                    cur = after as usize;
+                }
+                Stmt::If {
+                    cond, then, els, ..
+                } => {
+                    // The arms stay inline in this state.
+                    // An arm that reaches a dissolved frame carries on in that frame's states.
+                    // Both arms start with nothing pending: the `if` runs only when `f.br` is 0.
+                    let guarded = pending[cur];
+                    let cond = self.cond(cond);
+                    let br = self.br();
+                    if guarded {
+                        st[cur].line(format!("if ({br} == 0 && {cond}) {{"));
+                    } else {
+                        st[cur].line(format!("if ({cond}) {{"));
+                    }
+                    st[cur].indent();
+                    pending[cur] = false;
+                    let a = self.flat_seq(st, pending, cur, then);
+                    if !terminates(then) {
+                        self.transition(st, pending, a, after);
+                    }
+                    st[cur].dedent();
+                    if !els.is_empty() {
+                        if guarded {
+                            st[cur].line(format!("}} else if ({br} == 0) {{"));
+                        } else {
+                            st[cur].line("} else {");
+                        }
+                        st[cur].indent();
+                        pending[cur] = false;
+                        let b = self.flat_seq(st, pending, cur, els);
+                        if !terminates(els) {
+                            self.transition(st, pending, b, after);
+                        }
+                        st[cur].dedent();
+                    }
+                    st[cur].line("}");
+                    // Past the `if`, an arm's transition or branch may be pending.
+                    pending[cur] = true;
+                    if els.is_empty() {
+                        self.transition(st, pending, cur, after);
+                    }
+                    cur = after as usize;
+                }
+                _ => unreachable!("only frames are dissolved"),
+            }
+        }
+        if run_start < stmts.len() {
+            self.flat_run(st, pending, cur, &stmts[run_start..]);
+        }
+        cur
+    }
+
+    /// Emit a run of statements with no dissolved frame into state `at`.
+    fn flat_run(&self, st: &mut [CodeWriter], pending: &mut [bool], at: usize, stmts: &[Stmt]) {
+        self.emitting_state.set(at as u32);
+        let free = self.emit_body(&mut st[at], stmts, pending[at]);
+        if !free.is_empty() {
+            pending[at] = true;
+        }
+    }
+
     fn return_stmt(&self, w: &mut CodeWriter, values: &[Expr]) {
         match values.len() {
             0 => {}
@@ -2748,6 +3391,10 @@ impl<'a> Gen<'a> {
                         self.temp_ref(*dst),
                         self.temp_ref(*src)
                     ));
+                }
+                if let Some(state) = self.state_of(*label) {
+                    self.jump_line(w, state);
+                    return;
                 }
                 // `is_loop` is irrelevant.
                 // The loop trailer turns `_br == <loop id>` into a `continue`.
@@ -3046,6 +3693,108 @@ fn ret_slot_ty(results: &[ValType]) -> String {
         [t] => jtype(*t).to_string(),
         _ => "Object[]".to_string(),
     }
+}
+
+/// The most lines of a state body that `thread_jumps` copies into the states jumping to it.
+const THREAD_LINES: usize = 16;
+
+/// Replace a state's final, unconditional transition to a short state with that state's body.
+/// Control then reaches the body without a round through the dispatch `switch`.
+/// An interpreter loop's handlers end by jumping to its fetch, so each handler takes the fetch.
+/// Every instruction then passes the `switch` once, where it passed it twice.
+/// A copy is one level deep: a copied body keeps its own final transition.
+/// The transitions of a copied body join `edges`, since they now leave from the copying state too.
+fn thread_jumps(texts: &mut [String], edges: &mut Vec<(u32, u32)>) {
+    let originals = texts.to_vec();
+    let mut added = Vec::new();
+    for (from, text) in texts.iter_mut().enumerate() {
+        let Some((cut, to)) = final_jump(text) else {
+            continue;
+        };
+        let body = &originals[to];
+        if to == from || body.lines().count() > THREAD_LINES {
+            continue;
+        }
+        text.truncate(cut);
+        text.push_str(body);
+        added.extend(
+            edges
+                .iter()
+                .filter(|e| e.0 as usize == to)
+                .map(|e| (from as u32, e.1)),
+        );
+    }
+    edges.extend(added);
+}
+
+/// The final line of a state body when it is an unconditional transition at the top level.
+/// Returns where that line starts and the state it goes to.
+/// A transition at the top level with nothing pending runs whenever the state ends there.
+fn final_jump(text: &str) -> Option<(usize, usize)> {
+    let body = text.strip_suffix('\n')?;
+    let start = body.rfind('\n').map_or(0, |i| i + 1);
+    let state = body[start..]
+        .strip_prefix("f.state = @S")?
+        .strip_suffix(&format!("@; f.br = {STATE_JUMP};"))?;
+    Some((start, state.parse().ok()?))
+}
+
+/// A state number as emitted before the dispatch is numbered (`renumber_states`).
+fn state_token(state: u32) -> String {
+    format!("@S{state}@")
+}
+
+/// Replace every `state_token` in `text` with the state's number in `numbering`.
+fn renumber_states(text: &str, numbering: &[u32]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("@S") {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at + 2..];
+        let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
+        if digits > 0 && tail[digits..].starts_with('@') {
+            let old: usize = tail[..digits].parse().expect("ASCII digits parse");
+            out.push_str(&numbering[old].to_string());
+            rest = &tail[digits + 1..];
+        } else {
+            out.push_str("@S");
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Number the `n` states of a dispatch in breadth-first order of its transitions from state 0.
+/// States that pass control to each other then get close numbers, and so share a switch group.
+/// An interpreter loop's dispatch state and its handlers land in one group that way.
+/// Returns the new number of each state; state 0 keeps 0, since the dispatch starts there.
+fn dispatch_order(n: usize, edges: &[(u32, u32)]) -> Vec<u32> {
+    let mut next: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for &(from, to) in edges {
+        next[from as usize].push(to as usize);
+    }
+    let mut numbering = vec![u32::MAX; n];
+    let mut queue = std::collections::VecDeque::new();
+    let mut count = 0u32;
+    for root in 0..n {
+        if numbering[root] != u32::MAX {
+            continue;
+        }
+        numbering[root] = count;
+        count += 1;
+        queue.push_back(root);
+        while let Some(s) = queue.pop_front() {
+            for &t in &next[s] {
+                if numbering[t] == u32::MAX {
+                    numbering[t] = count;
+                    count += 1;
+                    queue.push_back(t);
+                }
+            }
+        }
+    }
+    numbering
 }
 
 /// The initial value of the result register: the value type's zero.
@@ -3434,5 +4183,221 @@ mod units {
             String::from_utf8_lossy(&out.stderr)
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// The shape of a split function's control flow.
+/// That shape is what HotSpot can compile well; the e2e app cases check that it runs correctly.
+#[cfg(test)]
+mod split {
+    use super::*;
+
+    fn convert(wat: &str) -> String {
+        let bytes = wat::parse_str(wat).expect("parse wat");
+        let module = dewasm_core::build_module(&bytes).expect("build module");
+        generate_program_with_units(&module, "M").unwrap().0
+    }
+
+    /// A `br_table` tower `depth` blocks deep whose table names every level.
+    /// Each level ends in enough statements that the function is split into part methods.
+    fn split_tower(depth: usize) -> String {
+        let opens = (0..depth)
+            .map(|i| format!("(block $l{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let targets = (0..depth)
+            .rev()
+            .map(|i| format!("$l{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let pad = "(local.set 1 (i32.add (i32.mul (local.get 1) (i32.const 3)) (i32.const 1)))";
+        let level_end = format!(") {}", pad.repeat(SPLIT_THRESHOLD / depth));
+        format!(
+            "(module (func (export \"f\") (param i32) (result i32) (local i32) \
+             {opens} (br_table {targets} (local.get 0)) {closes} (local.get 1)))",
+            closes = level_end.repeat(depth)
+        )
+    }
+
+    #[test]
+    fn deep_crossing_in_a_split_function_dispatches_by_state() {
+        let src = convert(&split_tower(flat::DEEP_CROSSING + 2));
+        assert!(src.contains("int state;"), "no state in the frame:\n{src}");
+        assert!(src.contains("switch (f.state) {"), "no dispatch:\n{src}");
+        let jump = regex::Regex::new(&format!(r"f\.state = \d+; f\.br = {STATE_JUMP};")).unwrap();
+        assert!(jump.is_match(&src), "no transition:\n{src}");
+        assert!(
+            src.contains(&format!("if (f.br != {STATE_JUMP}) break;")),
+            "no dispatch exit"
+        );
+    }
+
+    #[test]
+    fn br_table_over_states_looks_its_state_up() {
+        let src = convert(&split_tower(flat::DEEP_CROSSING + 2));
+        assert!(
+            src.contains("static final int[][] T = {"),
+            "no state table:\n{src}"
+        );
+        assert!(src.contains(".T[0]["), "the table is not looked up:\n{src}");
+        assert!(
+            !src.contains("switch (f.l0)"),
+            "the table still switches:\n{src}"
+        );
+    }
+
+    #[test]
+    fn a_large_machine_loops_inside_its_switch_methods() {
+        let src = convert(&split_tower(DISPATCH_FANOUT + 44));
+        assert!(
+            src.contains("switch (f.state >>> 8) {"),
+            "no nested dispatch:\n{src}"
+        );
+        assert!(
+            src.contains("} while (f.state >= 0 && f.state < 256);"),
+            "no group loop"
+        );
+        assert!(
+            src.contains("if (f.br != 0) break;"),
+            "no exit after a group:\n{src}"
+        );
+    }
+
+    #[test]
+    fn states_are_numbered_in_breadth_first_order_of_their_transitions() {
+        // 0 goes to 3 and 1, 3 goes to 2; state 4 is unreachable and comes last.
+        let edges = [(0, 3), (0, 1), (3, 2)];
+        assert_eq!(dispatch_order(5, &edges), vec![0, 2, 3, 1, 4]);
+    }
+
+    #[test]
+    fn renumbering_rewrites_only_state_tokens() {
+        let text = "@SuppressWarnings f.state = @S3@; Rt.int_table(\"@S1@,@S0@\")";
+        let out = renumber_states(text, &[5, 6, 7, 8]);
+        assert_eq!(out, "@SuppressWarnings f.state = 8; Rt.int_table(\"6,5\")");
+    }
+
+    #[test]
+    fn a_final_jump_to_a_short_state_takes_its_body() {
+        let jump = |s: u32| format!("f.state = {}; f.br = {STATE_JUMP};\n", state_token(s));
+        let mut texts = vec![
+            format!("f.l7 = f.l7 + 1;\n{}", jump(1)),
+            format!("f.l2 = 0;\n{}", jump(0)),
+            format!("if (f.br == 0) {{\n\t{}}}\n", jump(1)),
+        ];
+        let mut edges = vec![(0, 1), (1, 0), (2, 1)];
+        thread_jumps(&mut texts, &mut edges);
+        assert_eq!(
+            texts[0],
+            format!("f.l7 = f.l7 + 1;\nf.l2 = 0;\n{}", jump(0))
+        );
+        assert_eq!(
+            texts[1],
+            format!("f.l2 = 0;\nf.l7 = f.l7 + 1;\n{}", jump(1))
+        );
+        assert!(
+            texts[2].starts_with("if (f.br == 0) {"),
+            "a guarded jump was copied over"
+        );
+        assert!(
+            edges.contains(&(0, 0)) && edges.contains(&(1, 1)),
+            "{edges:?}"
+        );
+    }
+
+    #[test]
+    fn shallow_crossing_in_a_split_function_keeps_the_register() {
+        let src = convert(&split_tower(flat::DEEP_CROSSING - 1));
+        assert!(
+            src.contains("static final class Frame"),
+            "not split:\n{src}"
+        );
+        assert!(
+            !src.contains("int state;"),
+            "dispatches without a deep crossing:\n{src}"
+        );
+    }
+
+    #[test]
+    fn split_sequence_ends_once_a_branch_is_pending() {
+        let src = convert(&split_tower(flat::DEEP_CROSSING - 1));
+        assert!(
+            src.contains("if (f.br != 0) break seq"),
+            "no early exit:\n{src}"
+        );
+    }
+}
+
+/// The shape of `call_indirect`: typed within a module, boxed only at the boundary.
+#[cfg(test)]
+mod typed_calls {
+    use super::*;
+
+    fn convert(wat: &str) -> String {
+        let bytes = wat::parse_str(wat).expect("parse wat");
+        let module = dewasm_core::build_module(&bytes).expect("build module");
+        generate_program_with_units(&module, "M").unwrap().0
+    }
+
+    const TABLE: &str = "(module \
+        (type $t (func (param i32) (result i32))) \
+        (import \"env\" \"h\" (func $h (type $t))) \
+        (table 2 funcref) (elem (i32.const 0) $f $h) \
+        (func $f (type $t) (local.get 0)) \
+        (func (export \"g\") (param i32 i32) (result i32) \
+          (call_indirect (type $t) (local.get 0) (local.get 1))))";
+
+    #[test]
+    fn call_indirect_calls_the_typed_entry() {
+        let src = convert(TABLE);
+        assert!(
+            src.contains("interface Sig0 { int call(int a0); }"),
+            "no interface:\n{src}"
+        );
+        assert!(
+            src.contains("= ci0(t0.ref(l1, "),
+            "the call is boxed:\n{src}"
+        );
+        assert!(
+            src.contains("ref0(new Fn0(this, 0))"),
+            "the entry is not typed:\n{src}"
+        );
+    }
+
+    #[test]
+    fn many_entries_of_one_type_spread_over_chunk_classes() {
+        let n = FN_CASES + 88;
+        let funcs = (0..n)
+            .map(|i| format!("(func $f{i} (result i32) (i32.const {i}))"))
+            .collect::<String>();
+        let names = (0..n).map(|i| format!("$f{i} ")).collect::<String>();
+        let src = convert(&format!(
+            "(module (type $t (func (result i32))) {funcs} \
+             (table {n} funcref) (elem (i32.const 0) {names}) \
+             (func (export \"g\") (param i32) (result i32) \
+               (call_indirect (type $t) (local.get 0))))"
+        ));
+        assert!(
+            src.contains(&format!("switch (id / {FN_CASES}) {{")),
+            "no chunk dispatch"
+        );
+        assert!(
+            src.contains("static final class Fn0c1 {"),
+            "no second chunk class"
+        );
+        assert!(
+            src.contains(&format!("case {}: return", FN_CASES)),
+            "ids do not go on"
+        );
+        assert!(!src.contains("ref0(("), "an entry is still a lambda");
+    }
+
+    #[test]
+    fn an_imported_entry_stays_boxed() {
+        let src = convert(TABLE);
+        assert!(
+            src.contains("new Rt.Funcref(\"i32->i32\", (Rt.Fn) if0)"),
+            "{src}"
+        );
     }
 }

@@ -1,1 +1,1 @@
-long i64_load32_s(long addr) { return bb.getInt(at(addr, 4)); }
+long i64_load32_s(long addr) { return (int) I32.get(d, at(addr, 4)); }
