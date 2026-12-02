@@ -81,6 +81,7 @@ Elsewhere the same word would be a term nobody defined for that text.
 | `automap`, `decal`, `demo`, `diminished`, `strafe`, `tic` | `examples/doom/`, `crates/dewasm-test-helper/src/doom.rs`, `agents/decisions/50-doom-example-shape.md`, `agents/decisions/53-doom-frame-snapshot.md` |
 | `alternate` (the terminal's alternate screen) | `examples/` |
 | `balloon` (the speech balloon of the cowsay program) | `agents/decisions/95-cowsay-own-implementation.md` |
+| `datagram`, `gateway`, `lease`, `loopback`, `packet`, `ping`, `slirp`, `telnet`, `vsock` | `examples/unkernel/`, `examples/apps/scripts/unkernel.sh`, `agents/decisions/109-unkernel-network-in-wasm.md` |
 
 ### Units
 

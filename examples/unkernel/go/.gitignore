@@ -1,0 +1,4 @@
+/bin/
+/unkernel/unkernel_gen.go
+/slirp/slirp_gen.go
+/kw9p/kw9p_gen.go

@@ -1,0 +1,24 @@
+[package]
+name = "slirp"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+smoltcp = { version = "0.14.0", default-features = false, features = ["alloc", "auto-icmp-echo-reply", "medium-ethernet", "proto-ipv4", "socket-tcp"] }
+
+# Smaller wasm converts to smaller code in every language.
+[profile.release]
+opt-level = "s"
+# Go 1.27 and older compile other builds of this module wrongly on arm64 (`golang/go#83578`).
+# This build happens to avoid it; revisit once a fixed Go is out.
+lto = false
+codegen-units = 1
+panic = "abort"
+
+# A wasm module of its own, outside the dewasm workspace.
+[workspace]

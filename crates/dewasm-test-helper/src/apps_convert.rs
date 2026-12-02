@@ -16,6 +16,7 @@
 //! So Cargo's own name filter works (`cargo test --test convert qjs`).
 //! The manifest is fixed, one entry per `.wasm` the fetch scripts produce.
 //! The fetch scripts are `examples/apps/scripts/*.sh`.
+//! `unkernel.wasm` is the one exception: only `examples/unkernel/` converts it, outside the tests.
 //! Each entry carries the conversion [`Mode`] the app's shape and the execution suites use.
 //! A missing cache file fails the trial, it never skips.
 //!
