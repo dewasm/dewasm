@@ -70,7 +70,7 @@ Two runtimes are written in languages dewasm targets, and need no native code:
 Both read the `.wasm` file at run time and run it in an interpreter loop.
 dewasm's premise is to need no engine at run time.
 The translated program is native source in the host language.
-It holds no `.wasm` file and no interpreter loop.
+dewasm's output holds no `.wasm` file and no interpreter loop.
 A small runtime is bundled inside it.
 The [benchmark results](benchmarks/results.md) measure `pywasm` and Wardite on the same programs as dewasm's output.
 
