@@ -45,7 +45,7 @@ pub use backend::{
     derive_module_name, module_name_style, run_command, run_command_bytes, run_script,
     run_script_bytes, write_temp_script, BackendUnderTest, ModuleNameStyle,
 };
-pub use build_cache::{build_cache_dir, build_cached};
+pub use build_cache::{build_cache_dir, build_cached, BuildAttempt};
 pub use doom::{
     doom_frame_snapshot_path, doom_wasm_path, frame_to_ppm, run_doom_frame_case,
     DOOM_CLOCK_STEP_MS, DOOM_FRAME_H, DOOM_FRAME_W, DOOM_TICKS,
@@ -76,7 +76,7 @@ pub use spec::{
     SpecBackend, CURATED_SPEC_FILES, EXCEPTION_HANDLING_SPEC_FILES, TAIL_CALL_SPEC_FILES,
 };
 pub use time_limit::{
-    build_timeout, build_timeout_message, output_within, test_build_limit, Watchdog,
+    build_output, build_timeout, build_timeout_message, output_within, test_build_limit, Watchdog,
     BUILD_TIMEOUT_VAR,
 };
 pub use wasi::{

@@ -36,23 +36,18 @@ pub fn build_spinel(source: &str) -> Result<PathBuf, Output> {
     let hash = hasher.finish();
 
     let limit = dewasm_test_helper::test_build_limit(cfg!(feature = "ultra_slow_test"));
-    dewasm_test_helper::build_cached(
-        cache_dir(&spinel),
-        &format!("prog-{hash:016x}"),
-        source,
-        "rb",
-        limit,
-        |src, out| {
-            let mut build = Command::new(&spinel);
-            build
-                .args(TEST_FLAGS)
-                .args(SPINEL_FLAGS)
-                .arg(src)
-                .arg("-o")
-                .arg(out);
-            build
-        },
-    )
+    let cache = cache_dir(&spinel);
+    dewasm_test_helper::build_cached(cache, &format!("prog-{hash:016x}"), limit, |attempt| {
+        let src = attempt.write_input(".rb", source);
+        let mut build = Command::new(&spinel);
+        build
+            .args(TEST_FLAGS)
+            .args(SPINEL_FLAGS)
+            .arg(src)
+            .arg("-o")
+            .arg(attempt.output());
+        build
+    })
 }
 
 /// The cache directory of the `spinel` in use, found once per test binary.

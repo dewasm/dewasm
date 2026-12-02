@@ -48,18 +48,12 @@ pub fn build_codon(source: &str) -> Result<PathBuf, Output> {
     let cache = cache_dir(&codon);
     ensure_runtime_dylibs(cache);
     let limit = dewasm_test_helper::test_build_limit(cfg!(feature = "ultra_slow_test"));
-    dewasm_test_helper::build_cached(
-        cache,
-        &format!("prog-dbg-{hash:016x}"),
-        source,
-        "codon",
-        limit,
-        |src, out| {
-            let mut build = Command::new(&codon);
-            build.arg("build").arg("-o").arg(out).arg(src);
-            build
-        },
-    )
+    dewasm_test_helper::build_cached(cache, &format!("prog-dbg-{hash:016x}"), limit, |attempt| {
+        let src = attempt.write_input(".codon", source);
+        let mut build = Command::new(&codon);
+        build.arg("build").arg("-o").arg(attempt.output()).arg(src);
+        build
+    })
 }
 
 /// The cache directory of the `codon` in use, found once per test binary.

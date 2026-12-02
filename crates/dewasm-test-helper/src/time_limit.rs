@@ -53,6 +53,14 @@ pub fn build_timeout_message(what: &str, limit: Duration) -> String {
     )
 }
 
+/// Run the build `command` to its exit with no `stdin`, and capture its output.
+/// A build still running at `limit` is killed with its children, and this panics.
+pub fn build_output(command: &mut Command, limit: Duration) -> Output {
+    output_within(command, limit)
+        .unwrap_or_else(|e| panic!("spawn {command:?}: {e}"))
+        .unwrap_or_else(|| panic!("{}", build_timeout_message(&format!("{command:?}"), limit)))
+}
+
 /// Run `command` to its exit with no `stdin`, and capture its output.
 /// At `limit` the command is killed with every process below it, and the result is `None`.
 pub fn output_within(command: &mut Command, limit: Duration) -> io::Result<Option<Output>> {
@@ -174,6 +182,15 @@ mod tests {
         let output = output_within(&mut shell("sleep 60 & wait"), Duration::ZERO).unwrap();
         assert!(output.is_none());
         assert!(started.elapsed() < Duration::from_secs(30));
+    }
+
+    #[test]
+    fn a_build_past_its_limit_panics_with_the_timeout_message() {
+        let panic =
+            std::panic::catch_unwind(|| build_output(&mut shell("sleep 60"), Duration::ZERO))
+                .unwrap_err();
+        let message = panic.downcast_ref::<String>().unwrap();
+        assert!(message.contains("timed out after 0 s"), "{message}");
     }
 
     #[test]

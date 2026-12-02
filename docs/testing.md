@@ -75,7 +75,7 @@ There are some features for testing:
 
 ## Build time limit
 
-The Codon and Spinel suites compile each program before they run it.
+The Codon, Spinel, Go, and Java suites compile each program before they run it.
 A compiler still running at the time limit is killed with its child processes, and the test fails.
 The message names the command, the limit, and the variable that sets it.
 Nothing of the killed build stays in the build cache, so the next run builds the program again.

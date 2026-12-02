@@ -1,5 +1,6 @@
 //! Where a compiled backend's test suites keep what they built.
 
+use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -31,21 +32,77 @@ pub fn build_cache_dir(name: &str, version_command: &mut Command) -> PathBuf {
     dir
 }
 
-/// Build `source` into the cache entry `key` under `cache`, and return the entry's path.
+/// One attempt of [`build_cached`]: the paths its command may write.
+pub struct BuildAttempt {
+    cache: PathBuf,
+    name: String,
+    inputs: RefCell<Vec<PathBuf>>,
+}
+
+impl BuildAttempt {
+    /// Where the command writes its output, a file or a directory.
+    pub fn output(&self) -> PathBuf {
+        self.cache.join(&self.name)
+    }
+
+    /// A path for an input of the command, ending in `suffix`.
+    /// An input is removed after a success.
+    /// It stays after a failure or a kill, so the command in the message can run again.
+    pub fn input(&self, suffix: &str) -> PathBuf {
+        let path = self.cache.join(format!("src-{}{suffix}", self.name));
+        self.inputs.borrow_mut().push(path.clone());
+        path
+    }
+
+    /// Write `contents` to a new input ending in `suffix`, and return its path.
+    pub fn write_input(&self, suffix: &str, contents: &str) -> PathBuf {
+        let path = self.input(suffix);
+        std::fs::write(&path, contents).unwrap_or_else(|e| panic!("write {}: {e}", path.display()));
+        path
+    }
+
+    /// Remove the output and every file named after it, such as an object file.
+    fn remove_outputs(&self) {
+        let prefix = format!("{}.", self.name);
+        let Ok(entries) = std::fs::read_dir(&self.cache) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name == self.name || name.starts_with(&prefix) {
+                remove_path(&entry.path());
+            }
+        }
+    }
+
+    fn remove_inputs(&self) {
+        for input in self.inputs.borrow().iter() {
+            remove_path(input);
+        }
+    }
+}
+
+fn remove_path(path: &Path) {
+    let _ = if path.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+}
+
+/// Build into the cache entry `key` under `cache`, and return the entry's path.
 /// An entry already there is returned without a build.
-/// `compile(src, out)` is the command that builds the source file `src` into the file `out`.
+/// `prepare` writes the inputs of the build and returns the command that builds them.
 /// `Err` carries the output of a command that failed.
 ///
 /// A command still running at `limit` is killed with its children, and the build panics.
-/// No file it wrote stays in `cache`, so a later run builds the source again.
-/// The source file stays after a failure or a kill, so the command in the message can run again.
+/// No output of it stays in `cache`, so a later run builds the program again.
 pub fn build_cached(
     cache: &Path,
     key: &str,
-    source: &str,
-    extension: &str,
     limit: Duration,
-    compile: impl FnOnce(&Path, &Path) -> Command,
+    prepare: impl FnOnce(&BuildAttempt) -> Command,
 ) -> Result<PathBuf, Output> {
     static ATTEMPTS: AtomicU64 = AtomicU64::new(0);
 
@@ -57,49 +114,34 @@ pub fn build_cached(
     // Two threads with the same key may build at the same time.
     // So each attempt writes files of its own, and only the final rename onto the key is shared.
     // A rename is atomic.
-    let attempt = format!(
-        "{key}.{}.{}",
-        std::process::id(),
-        ATTEMPTS.fetch_add(1, Ordering::Relaxed)
-    );
-    let out = cache.join(&attempt);
-    let src = cache.join(format!("src-{attempt}.{extension}"));
-    std::fs::write(&src, source).unwrap_or_else(|e| panic!("write {}: {e}", src.display()));
-    let mut command = compile(&src, &out);
+    let attempt = BuildAttempt {
+        cache: cache.to_path_buf(),
+        name: format!(
+            "{key}.{}.{}",
+            std::process::id(),
+            ATTEMPTS.fetch_add(1, Ordering::Relaxed)
+        ),
+        inputs: RefCell::new(Vec::new()),
+    };
+    let mut command = prepare(&attempt);
     let Some(output) =
         output_within(&mut command, limit).unwrap_or_else(|e| panic!("spawn {command:?}: {e}"))
     else {
-        remove_attempt_outputs(cache, &attempt);
+        attempt.remove_outputs();
         panic!("{}", build_timeout_message(&format!("{command:?}"), limit));
     };
     if !output.status.success() {
         return Err(output);
     }
-    let _ = std::fs::remove_file(&src);
-    std::fs::rename(&out, &entry)
-        .unwrap_or_else(|e| panic!("move {} into the cache: {e}", out.display()));
-    Ok(entry)
-}
-
-/// Remove the output `attempt` and every file named after it, such as an object file.
-fn remove_attempt_outputs(cache: &Path, attempt: &str) {
-    let prefix = format!("{attempt}.");
-    let Ok(entries) = std::fs::read_dir(cache) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name != attempt && !name.starts_with(&prefix) {
-            continue;
+    attempt.remove_inputs();
+    if let Err(e) = std::fs::rename(attempt.output(), &entry) {
+        // A directory cannot be renamed onto one that another attempt has already put there.
+        if !entry.exists() {
+            panic!("move {} into the cache: {e}", attempt.output().display());
         }
-        let path = entry.path();
-        let _ = if path.is_dir() {
-            std::fs::remove_dir_all(&path)
-        } else {
-            std::fs::remove_file(&path)
-        };
+        attempt.remove_outputs();
     }
+    Ok(entry)
 }
 
 fn versioned_dir(root: &Path, name: &str, version: &[u8]) -> PathBuf {
@@ -110,7 +152,7 @@ fn versioned_dir(root: &Path, name: &str, version: &[u8]) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_cached, versioned_dir};
+    use super::{build_cached, versioned_dir, BuildAttempt};
     use std::path::{Path, PathBuf};
     use std::process::Command;
     use std::time::Duration;
@@ -138,12 +180,15 @@ mod tests {
     fn a_built_program_is_served_from_the_cache() {
         let cache = empty_cache("served");
         let limit = Duration::from_secs(30);
-        let build = |_: &Path, out: &Path| shell(r#"printf built > "$1""#, out);
-        let entry = build_cached(&cache, "prog", "source", "txt", limit, build).unwrap();
+        let build = |attempt: &BuildAttempt| {
+            attempt.write_input(".txt", "source");
+            shell(r#"printf built > "$1""#, &attempt.output())
+        };
+        let entry = build_cached(&cache, "prog", limit, build).unwrap();
         assert_eq!(std::fs::read(&entry).unwrap(), b"built");
         assert_eq!(file_names(&cache), ["prog"]);
 
-        let again = build_cached(&cache, "prog", "source", "txt", limit, |_, _| {
+        let again = build_cached(&cache, "prog", limit, |_| {
             unreachable!("a cached program is not built again")
         });
         assert_eq!(again.unwrap(), entry);
@@ -152,33 +197,42 @@ mod tests {
     #[test]
     fn a_failed_build_gives_its_output_and_no_entry() {
         let cache = empty_cache("failed");
-        let build = |_: &Path, out: &Path| shell("echo no-such-name >&2; exit 1", out);
-        let output = build_cached(
-            &cache,
-            "prog",
-            "source",
-            "txt",
-            Duration::from_secs(30),
-            build,
-        )
-        .unwrap_err();
+        let build = |attempt: &BuildAttempt| {
+            attempt.write_input(".txt", "source");
+            shell("echo no-such-name >&2; exit 1", &attempt.output())
+        };
+        let output = build_cached(&cache, "prog", Duration::from_secs(30), build).unwrap_err();
         assert_eq!(output.stderr, b"no-such-name\n");
         assert!(!cache.join("prog").exists());
+    }
+
+    #[test]
+    fn a_directory_another_attempt_cached_first_is_served() {
+        let cache = empty_cache("raced");
+        let build = |attempt: &BuildAttempt| {
+            std::fs::create_dir_all(cache.join("classes")).unwrap();
+            std::fs::write(cache.join("classes").join("first"), b"").unwrap();
+            shell(r#"mkdir "$1" && touch "$1/second""#, &attempt.output())
+        };
+        let entry = build_cached(&cache, "classes", Duration::from_secs(30), build).unwrap();
+        assert_eq!(file_names(&entry), ["first"]);
+        assert_eq!(file_names(&cache), ["classes"]);
     }
 
     #[test]
     fn a_build_past_its_limit_fails_and_leaves_only_its_source() {
         let cache = empty_cache("killed");
         // The files a compiler writes before its limit: an object file and a partial binary.
-        let build = |_: &Path, out: &Path| {
-            std::fs::write(out, b"partial").unwrap();
+        let build = |attempt: &BuildAttempt| {
+            attempt.write_input(".txt", "source");
+            let out = attempt.output();
+            std::fs::write(&out, b"partial").unwrap();
             std::fs::write(format!("{}.o", out.display()), b"partial").unwrap();
-            shell("sleep 60", out)
+            shell("sleep 60", &out)
         };
-        let panic = std::panic::catch_unwind(|| {
-            build_cached(&cache, "prog", "source", "txt", Duration::ZERO, build)
-        })
-        .unwrap_err();
+        let panic =
+            std::panic::catch_unwind(|| build_cached(&cache, "prog", Duration::ZERO, build))
+                .unwrap_err();
         let message = panic.downcast_ref::<String>().unwrap();
         assert!(message.contains("timed out after 0 s"), "{message}");
         assert!(message.contains("$DEWASM_BUILD_TIMEOUT"), "{message}");
