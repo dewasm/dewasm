@@ -4,11 +4,11 @@ jruby = "github:jruby/jruby"
 wabt = "github:WebAssembly/wabt"
 
 [tools]
-tinygo = "0.44.0"
+tinygo = "0.45.0"
 wabt = "1.0.42"
 
 [tools.graalpy]
-version = "25.5.5"
+version = "25.6.5"
 version_prefix = "graal-"
 # GraalPy also ships a `python3`, which on `PATH` could hide CPython's.
 filter_bins = ["graalpy"]

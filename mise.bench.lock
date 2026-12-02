@@ -3,29 +3,30 @@
 lockfile_version = 3
 
 [[tools.graalpy]]
-version = "25.5.5"
+version = "25.6.5"
 backend = "github:oracle/graalpython"
-specifiers = ["25.5.5"]
+specifiers = ["25.6.5"]
 
 [tools.graalpy.options]
 version_prefix = "graal-"
 
 [tools.graalpy."platforms.linux-arm64"]
-checksum = "sha256:f9a7b3a572c8a907cf517647f1f58f02e241f08a66da73bb1174493b15f91233"
+checksum = "sha256:b8568470a622bc29c2e2dffead099b23b06b805d3bd76ea6aacc446087cc02dd"
 checksum_source = "mise-versions"
-url = "https://github.com/oracle/graalpython/releases/download/graal-25.5.5/graalpy3.13-25.5.5-linux-aarch64.tar.gz"
-url_api = "https://api.github.com/repos/oracle/graalpython/releases/assets/705195663"
+url = "https://github.com/oracle/graalpython/releases/download/graal-25.6.5/graalpy3.13-25.6.5-linux-aarch64.tar.gz"
+url_api = "https://api.github.com/repos/oracle/graalpython/releases/assets/786554673"
 
 [tools.graalpy."platforms.linux-x64"]
-checksum = "sha256:b4ff1358c47d832f48e334bdabff2d632fcf9670519cee50694ffc38bc01dab6"
+checksum = "sha256:c8f10df34606a4c0b19b75ad2e2ff9c75b2215b372bc21b36763b89d3adf5568"
 checksum_source = "mise-versions"
-url = "https://github.com/oracle/graalpython/releases/download/graal-25.5.5/graalpy3.13-25.5.5-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/oracle/graalpython/releases/assets/705195289"
+url = "https://github.com/oracle/graalpython/releases/download/graal-25.6.5/graalpy3.13-25.6.5-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/oracle/graalpython/releases/assets/786555037"
 
 [tools.graalpy."platforms.macos-arm64"]
-checksum = "sha256:3228f2075a02d1a614f5584b53707565c37d7c24dc9bcd8b4812e413db377da6"
-url = "https://github.com/oracle/graalpython/releases/download/graal-25.5.5/graalpy3.13-25.5.5-macos-aarch64.tar.gz"
-url_api = "https://api.github.com/repos/oracle/graalpython/releases/assets/705195456"
+checksum = "sha256:7c01562f074c1c3f75c412ce6ec2a27a6feaa5337525983665cdac1d9f081633"
+checksum_source = "mise-versions"
+url = "https://github.com/oracle/graalpython/releases/download/graal-25.6.5/graalpy3.13-25.6.5-macos-aarch64.tar.gz"
+url_api = "https://api.github.com/repos/oracle/graalpython/releases/assets/786554411"
 
 [[tools.jruby]]
 version = "10.1.3.0"
@@ -53,26 +54,27 @@ url = "https://github.com/jruby/jruby/releases/download/10.1.3.0/jruby-bin-10.1.
 url_api = "https://api.github.com/repos/jruby/jruby/releases/assets/714088383"
 
 [[tools.tinygo]]
-version = "0.44.0"
+version = "0.45.0"
 backend = "aqua:tinygo-org/tinygo"
-specifiers = ["0.44.0"]
+specifiers = ["0.45.0"]
 
 [tools.tinygo."platforms.linux-arm64"]
-checksum = "sha256:48cece9e1e886a176caad0918182d90f8348ad3084774e6239f42e5e11e40990"
+checksum = "sha256:20884c786bd891a6dc7f195d9fd71ddf2a9554039a039d9d5b986667cfb81576"
 checksum_source = "mise-versions"
-url = "https://github.com/tinygo-org/tinygo/releases/download/v0.44.0/tinygo0.44.0.linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/tinygo-org/tinygo/releases/assets/684237489"
+url = "https://github.com/tinygo-org/tinygo/releases/download/v0.45.0/tinygo0.45.0.linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/tinygo-org/tinygo/releases/assets/819226606"
 
 [tools.tinygo."platforms.linux-x64"]
-checksum = "sha256:ed0f45543a49ff2a99120a5a1b8814a0750e1fda1a66f8e2a0a172576134aaf9"
+checksum = "sha256:a8557e525b8b125b02ca52b6ece5ec3bd9bda8e6d9a04321a3b3a9c5c82bc8a8"
 checksum_source = "mise-versions"
-url = "https://github.com/tinygo-org/tinygo/releases/download/v0.44.0/tinygo0.44.0.linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/tinygo-org/tinygo/releases/assets/684237488"
+url = "https://github.com/tinygo-org/tinygo/releases/download/v0.45.0/tinygo0.45.0.linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/tinygo-org/tinygo/releases/assets/819226610"
 
 [tools.tinygo."platforms.macos-arm64"]
-checksum = "sha256:696a37db149c2c37ed0da96cc1f2cca2630fca0c4dd19823a2a481c9b4a6a748"
-url = "https://github.com/tinygo-org/tinygo/releases/download/v0.44.0/tinygo0.44.0.darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/tinygo-org/tinygo/releases/assets/684237500"
+checksum = "sha256:3feb25a3f5c0a9f95351724bd587611ff80fba29a6e26100d777ff8fe5c513a7"
+checksum_source = "mise-versions"
+url = "https://github.com/tinygo-org/tinygo/releases/download/v0.45.0/tinygo0.45.0.darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/tinygo-org/tinygo/releases/assets/819226609"
 
 [[tools.wabt]]
 version = "1.0.42"
