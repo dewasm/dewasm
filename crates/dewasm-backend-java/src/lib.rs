@@ -3053,10 +3053,12 @@ impl<'a> Gen<'a> {
                 st[last].line(format!("{br} = -1;"));
             }
         }
+        let mut texts: Vec<String> = st.into_iter().map(|c| c.finish()).collect();
+        thread_jumps(&mut texts, &mut self.state_edges.borrow_mut());
         let numbering = dispatch_order(n, &self.state_edges.borrow());
-        let mut texts: Vec<Option<String>> = st
-            .into_iter()
-            .map(|c| Some(renumber_states(&c.finish(), &numbering)))
+        let mut texts: Vec<Option<String>> = texts
+            .iter()
+            .map(|text| Some(renumber_states(text, &numbering)))
             .collect();
         for def in self.part_defs.borrow_mut().iter_mut() {
             *def = renumber_states(def, &numbering);
@@ -3587,6 +3589,50 @@ fn ret_slot_ty(results: &[ValType]) -> String {
         [t] => jtype(*t).to_string(),
         _ => "Object[]".to_string(),
     }
+}
+
+/// The most lines of a state body that `thread_jumps` copies into the states jumping to it.
+const THREAD_LINES: usize = 16;
+
+/// Replace a state's final, unconditional transition to a short state with that state's body.
+/// Control then reaches the body without a round through the dispatch `switch`.
+/// An interpreter loop's handlers end by jumping to its fetch, so each handler takes the fetch.
+/// Every instruction then passes the `switch` once, where it passed it twice.
+/// A copy is one level deep: a copied body keeps its own final transition.
+/// The transitions of a copied body join `edges`, since they now leave from the copying state too.
+fn thread_jumps(texts: &mut [String], edges: &mut Vec<(u32, u32)>) {
+    let originals = texts.to_vec();
+    let mut added = Vec::new();
+    for (from, text) in texts.iter_mut().enumerate() {
+        let Some((cut, to)) = final_jump(text) else {
+            continue;
+        };
+        let body = &originals[to];
+        if to == from || body.lines().count() > THREAD_LINES {
+            continue;
+        }
+        text.truncate(cut);
+        text.push_str(body);
+        added.extend(
+            edges
+                .iter()
+                .filter(|e| e.0 as usize == to)
+                .map(|e| (from as u32, e.1)),
+        );
+    }
+    edges.extend(added);
+}
+
+/// The final line of a state body when it is an unconditional transition at the top level.
+/// Returns where that line starts and the state it goes to.
+/// A transition at the top level with nothing pending runs whenever the state ends there.
+fn final_jump(text: &str) -> Option<(usize, usize)> {
+    let body = text.strip_suffix('\n')?;
+    let start = body.rfind('\n').map_or(0, |i| i + 1);
+    let state = body[start..]
+        .strip_prefix("f.state = @S")?
+        .strip_suffix(&format!("@; f.br = {STATE_JUMP};"))?;
+    Some((start, state.parse().ok()?))
 }
 
 /// A state number as emitted before the dispatch is numbered (`renumber_states`).
@@ -4125,6 +4171,34 @@ mod split {
         let text = "@SuppressWarnings f.state = @S3@; Rt.int_table(\"@S1@,@S0@\")";
         let out = renumber_states(text, &[5, 6, 7, 8]);
         assert_eq!(out, "@SuppressWarnings f.state = 8; Rt.int_table(\"6,5\")");
+    }
+
+    #[test]
+    fn a_final_jump_to_a_short_state_takes_its_body() {
+        let jump = |s: u32| format!("f.state = {}; f.br = {STATE_JUMP};\n", state_token(s));
+        let mut texts = vec![
+            format!("f.l7 = f.l7 + 1;\n{}", jump(1)),
+            format!("f.l2 = 0;\n{}", jump(0)),
+            format!("if (f.br == 0) {{\n\t{}}}\n", jump(1)),
+        ];
+        let mut edges = vec![(0, 1), (1, 0), (2, 1)];
+        thread_jumps(&mut texts, &mut edges);
+        assert_eq!(
+            texts[0],
+            format!("f.l7 = f.l7 + 1;\nf.l2 = 0;\n{}", jump(0))
+        );
+        assert_eq!(
+            texts[1],
+            format!("f.l2 = 0;\nf.l7 = f.l7 + 1;\n{}", jump(1))
+        );
+        assert!(
+            texts[2].starts_with("if (f.br == 0) {"),
+            "a guarded jump was copied over"
+        );
+        assert!(
+            edges.contains(&(0, 0)) && edges.contains(&(1, 1)),
+            "{edges:?}"
+        );
     }
 
     #[test]
