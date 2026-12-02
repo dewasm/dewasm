@@ -21,9 +21,9 @@
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-SQLITE_URL="https://sqlite.org/2026/sqlite-amalgamation-3530300.zip"
-SQLITE_SHA256="646421e12aac110282ef8cc68f1a62d4bb15fc7b8f09da0b53e29ee690500431"
-SQLITE_DIR="sqlite-amalgamation-3530300"
+SQLITE_URL="https://sqlite.org/2026/sqlite-amalgamation-3540100.zip"
+SQLITE_SHA256="0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9"
+SQLITE_DIR="sqlite-amalgamation-3540100"
 SQLITE_CFLAGS=(
   -O2
   -D_WASI_EMULATED_PROCESS_CLOCKS -lwasi-emulated-process-clocks
@@ -72,7 +72,7 @@ SQLITE_MOD_STRIP=(--strip-dwarf --strip-producers)
 
 # `patch_version_suffix <file>`: rewrite the unpacked source's `#define SQLITE_VERSION` line.
 # The source has one such line.
-# The new value is "3.53.3-wasm".
+# The new value is "3.54.1-wasm".
 # The converted engine must identify itself in example output.
 # So it is not mistaken for a native SQLite.
 # `examples/rails` answers `/stats` with `sqlite_version()`.
@@ -83,13 +83,13 @@ SQLITE_MOD_STRIP=(--strip-dwarf --strip-producers)
 # It does not silently produce an unpatched artifact.
 patch_version_suffix() {
   local f="$1"
-  sed 's/^#define SQLITE_VERSION  *"3\.53\.3"$/#define SQLITE_VERSION        "3.53.3-wasm"/' "$f" >"$f.patched"
+  sed 's/^#define SQLITE_VERSION  *"3\.54\.1"$/#define SQLITE_VERSION        "3.54.1-wasm"/' "$f" >"$f.patched"
   mv "$f.patched" "$f"
-  grep -q '^#define SQLITE_VERSION  *"3\.53\.3-wasm"$' "$f" || {
+  grep -q '^#define SQLITE_VERSION  *"3\.54\.1-wasm"$' "$f" || {
     echo "sqlite3: the -wasm version suffix did not apply to $f" >&2
     exit 1
   }
-  if grep -q '^#define SQLITE_VERSION  *"3\.53\.3"$' "$f"; then
+  if grep -q '^#define SQLITE_VERSION  *"3\.54\.1"$' "$f"; then
     echo "sqlite3: an unpatched version define remains in $f" >&2
     exit 1
   fi

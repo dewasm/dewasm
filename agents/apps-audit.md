@@ -29,7 +29,7 @@ The entry then records that evidence so the investigation is not repeated.
 | --- | --- | --- | --- |
 | `cowsay.wasm` 0.3.0 (`cowsay` 3.8.4 in C) | our own release, at a fixed version in `setup.sh` | none | ✅ in scope (shipping) |
 | `quickjs-ng` v0.18.0 | fixed version in `setup.sh` | reference-types *encoding only*¹ | ✅ in scope (shipping, **deepened**³) |
-| sqlite3 3.53.3 (three shapes) | fixed version in `setup.sh` | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, **deepened**⁴) |
+| sqlite3 3.54.1 (three shapes) | fixed version in `setup.sh` | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, **deepened**⁴) |
 | CPython 3.14.9 | fixed version in `setup.sh` | none | ✅ in scope (shipping, **executes on every backend**⁵) |
 | CPython 3.14.10 as a library (`cpython-sdk`) | `wasi-sdk` build in `setup.sh` from the source release at a fixed version | none in the reactor the `pygments.rb` recipe links from it (it carries the features `wasi-sdk` 34 emits by default: bulk memory, sign extension, nontrapping conversions, mutable globals, multi-value, reference-types *encoding only*¹) | ✅ in scope (a build input, not a module: the Rails example's `pygments.rb` reactor¹⁷) |
 | CRuby 3.4 (ruby.wasm 2.10.1) | fixed version in `setup.sh` | none | ✅ in scope (shipping, **executes on every backend**⁵) |
@@ -111,7 +111,7 @@ So `stdin` now uses a short read (`IO#readpartial` / `os.read`).
 That is the WASI semantics Wasmtime already follows.
 
 ⁴ **sqlite3 deepened.**
-The source release of version 3.53.3 yields **three** artifacts.
+The source release of version 3.54.1 yields **three** artifacts.
 The existing set of WASI file system calls covers the life of a DB *file*.
 It also covers a guest→host callback.
 They need no new WASI unit.

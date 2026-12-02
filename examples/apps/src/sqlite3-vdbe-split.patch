@@ -3,11 +3,11 @@ The 13 hottest opcode bodies of sqlite3VdbeExec (Column, MakeRecord, Insert, Yie
 Behavior is unchanged; what changes is the shape a method-level JIT sees after conversion.
 sqlite3VdbeExec converts into one method far too large to compile, so the interpreter's hot work stays interpreted; split out, the hot opcode bodies are their own methods, small enough and called often enough to be compiled, while the dispatcher stays cold.
 The split is only worth applying together with the wasm-opt --no-inline setting in scripts/sqlite3.sh: Binaryen's single-caller inlining otherwise pulls every vdbeOp* function back into the dispatcher and erases the effect.
-The moved code is byte-identical to the original apart from those rewrites, and it is tied to the line shape of the 3.53.3 amalgamation: a pin bump needs the extraction redone against the new source, not this patch rebased onto it.
+The moved code is byte-identical to the original apart from those rewrites, and it is tied to the line shape of the 3.54.1 amalgamation: a pin bump needs the extraction redone against the new source, not this patch rebased onto it.
 
 --- a/sqlite3.c
 +++ b/sqlite3.c
-@@ -97449,6 +97449,1386 @@
+@@ -97176,6 +97176,1482 @@
  ** Execute as much of a VDBE program as we can.
  ** This is the core of sqlite3_step().
  */
@@ -588,30 +588,91 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 +  assert( t==pC->aType[p2] );
 +  if( pC->szRow>=aOffset[p2+1] ){
 +    /* This is the common case where the desired content fits on the original
-+    ** page - where the content is not on an overflow page */
++    ** page - where the content is not on an overflow page.
++    **
++    ** The big switch() is an in-line variant of sqlite3VdbeSerialGet() that
++    ** has been optimized for the OP_Column opcode.
++    */
 +    zData = pC->aRow + aOffset[p2];
-+    if( t<12 ){
-+      sqlite3VdbeSerialGet(zData, t, pDest);
-+    }else{
-+      /* If the column value is a string, we need a persistent value, not
-+      ** a MEM_Ephem value.  This branch is a fast short-cut that is equivalent
-+      ** to calling sqlite3VdbeSerialGet() and sqlite3VdbeDeephemeralize().
-+      */
-+      static const u16 aFlag[] = { MEM_Blob, MEM_Str|MEM_Term };
-+      pDest->n = len = (t-12)/2;
-+      pDest->enc = encoding;
-+      if( pDest->szMalloc < len+2 ){
-+        if( len>db->aLimit[SQLITE_LIMIT_LENGTH] ) return VS_TOOBIG;
++    switch( t ){
++      case 0:
++      case 11:
 +        pDest->flags = MEM_Null;
-+        if( sqlite3VdbeMemGrow(pDest, len+2, 0) ) return VS_NOMEM;
-+      }else{
-+        pDest->z = pDest->zMalloc;
++        break;
++      case 1:
++        pDest->u.i = ONE_BYTE_INT(zData);
++        pDest->flags = MEM_Int;
++        testcase( pDest->u.i<0 );
++        break;
++      case 2:
++        pDest->u.i = TWO_BYTE_INT(zData);
++        pDest->flags = MEM_Int;
++        testcase( pDest->u.i<0 );
++        break;
++      case 3:
++        pDest->u.i = THREE_BYTE_INT(zData);
++        pDest->flags = MEM_Int;
++        testcase( pDest->u.i<0 );
++        break;
++      case 4:
++        pDest->u.i = FOUR_BYTE_INT(zData);
++        pDest->flags = MEM_Int;
++        testcase( pDest->u.i<0 );
++        break;
++      case 5:
++        pDest->u.i = SIX_BYTE_INT(zData);
++        pDest->flags = MEM_Int;
++        testcase( pDest->u.i<0 );
++        break;
++      case 6: {
++        pDest->u.i = (i64)sqlite3Get8byte(zData);
++        pDest->flags = MEM_Int;
++        testcase( pDest->u.i<0 );
++        break;
 +      }
-+      memcpy(pDest->z, zData, len);
-+      pDest->z[len] = 0;
-+      pDest->z[len+1] = 0;
-+      pDest->flags = aFlag[t&1];
-+    }
++      case 7: {
++        u64 x = sqlite3Get8byte(zData);
++        swapMixedEndianFloat(x);
++        pDest->flags = IsNaN(x) ? MEM_Null : MEM_Real;
++        memcpy(&pDest->u.r, &x, sizeof(x));
++        testcase( pDest->u.r<0 );
++        break;
++      }
++      case 8:
++      case 9: {
++        pDest->u.i = t-8;
++        pDest->flags = MEM_Int;
++        break;
++      }
++      case 10:
++        /* Internal use only: NULL with virtual table
++        ** UPDATE no-change flag set */
++        pDest->flags = MEM_Null|MEM_Zero;
++        pDest->u.nZero = 0;
++        pDest->n = 0;
++        break;
++      default: {
++        /* If the column value is a string or blob, we need a persistent
++        ** value, not a MEM_Ephem value.  This case is a fast short-cut
++        ** that is equivalent to calling sqlite3VdbeSerialGet() and
++        ** sqlite3VdbeDeephemeralize().
++        */
++        static const u16 aFlag[] = { MEM_Blob, MEM_Str|MEM_Term };
++        pDest->n = len = (t-12)/2;
++        pDest->enc = encoding;
++        if( pDest->szMalloc < len+2 ){
++          if( len>db->aLimit[SQLITE_LIMIT_LENGTH] ) return VS_TOOBIG;
++          pDest->flags = MEM_Null;
++          if( sqlite3VdbeMemGrow(pDest, len+2, 0) ) return VS_NOMEM;
++        }else{
++          pDest->z = pDest->zMalloc;
++        }
++        memcpy(pDest->z, zData, len);
++        pDest->z[len] = 0;
++        pDest->z[len+1] = 0;
++        pDest->flags = aFlag[t&1];
++      }
++    } /* End of switch */
 +  }else{
 +    u8 p5;
 +    pDest->enc = encoding;
@@ -883,12 +944,24 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 +  }
 +  nByte = nHdr+nData;
 +
++  /* If we are able to put an over-run area of 7 bytes on the end of the
++  ** memory allocation into which the record is being constructed, then
++  ** the encoding of integer values can go faster. This is only possible
++  ** if SQLITE_MAX_LENGTH is no with 7 of INT32_MAX and if the host CPU
++  ** byte-order is known at compile-time.
++  */
++#if SQLITE_MAX_LENGTH<=2147483640 && SQLITE_BYTEORDER>0
++# define OVERRUN 7   /* We are able to allocate an overrun of 7 bytes */
++#else
++# define OVERRUN 0   /* No overrun will be available */
++#endif
++
 +  /* Make sure the output register has a buffer large enough to store
 +  ** the new record. The output register (pOp->p3) is not allowed to
 +  ** be one of the input registers (because the following call to
 +  ** sqlite3VdbeMemClearAndResize() could clobber the value before it is used).
 +  */
-+  if( nByte+nZero<=pOut->szMalloc ){
++  if( nByte+nZero<=pOut->szMalloc-OVERRUN ){
 +    /* The output register is already large enough to hold the record.
 +    ** No error checks or buffer enlargement is required */
 +    pOut->z = pOut->zMalloc;
@@ -898,7 +971,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 +    if( nByte+nZero>db->aLimit[SQLITE_LIMIT_LENGTH] ){
 +      return VS_TOOBIG;
 +    }
-+    if( sqlite3VdbeMemClearAndResize(pOut, (int)nByte) ){
++    if( sqlite3VdbeMemClearAndResize(pOut, (int)nByte+OVERRUN) ){
 +      return VS_NOMEM;
 +    }
 +  }
@@ -941,6 +1014,27 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 +        }
 +        len = sqlite3SmallTypeSizes[serial_type];
 +        assert( len>=1 && len<=8 && len!=5 && len!=7 );
++#if SQLITE_BYTEORDER==1234
++        v = sqlite3BSwap64(v);
++        if( OVERRUN ){
++          static const u8 aShift[] = { 0, 56, 48, 40, 32, 16, 0, 0 };
++          v >>= aShift[serial_type];
++          memcpy(zPayload, &v, 8);
++        }else{
++          /* Test this limb by compiling with -DSQLITE_MAX_LENGTH=2147483647 */
++          memcpy(zPayload, (u8*)&v + 8 - len, len);
++        }
++#elif SQLITE_BYTEORDER==4321
++        if( OVERRUN ){
++          static const u8 aShift[] = { 0, 56, 48, 40, 32, 16, 0, 0 };
++          v <<= aShift[serial_type];
++          memcpy(zPayload, &v, 8);
++        }else{
++          /* Test this limb by compiling with -DSQLITE_MAX_LENGTH=2147483647 */
++          memcpy(zPayload, (u8*)&v + 8 - len, len);
++        }
++#else
++        /* Test this limb by compiling with -DSQLITE_BYTEORDER=0 */
 +        switch( len ){
 +          default: zPayload[7] = (u8)(v&0xff); v >>= 8;
 +                   zPayload[6] = (u8)(v&0xff); v >>= 8;
@@ -956,6 +1050,8 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 +                   /* no break */ deliberate_fall_through
 +          case 1:  zPayload[0] = (u8)(v&0xff);
 +        }
++#endif
++#undef OVERRUN  /* We are done with the OVERRUN macro now */
 +        zPayload += len;
 +      }
 +    }else if( serial_type<0x80 ){
@@ -1394,7 +1490,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
  SQLITE_PRIVATE int sqlite3VdbeExec(
    Vdbe *p                    /* The VDBE */
  ){
-@@ -97833,14 +99213,7 @@
+@@ -97560,14 +99036,7 @@
  ** See also: InitCoroutine
  */
  case OP_Yield: {            /* in1, jump0 */
@@ -1410,7 +1506,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
    break;
  }
  
-@@ -98256,27 +99629,7 @@
+@@ -97987,27 +99456,7 @@
  ** is made of any string or blob constant.  See also OP_SCopy.
  */
  case OP_Copy: {
@@ -1439,7 +1535,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
    break;
  }
  
-@@ -98395,64 +99748,11 @@
+@@ -98126,64 +99575,11 @@
  ** to avoid a memcpy().
  */
  case OP_Concat: {           /* same as TK_CONCAT, in1, in2, out3 */
@@ -1508,7 +1604,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
    break;
  }
  
-@@ -98499,85 +99799,8 @@
+@@ -98230,84 +99626,7 @@
  case OP_Multiply:              /* same as TK_STAR, in1, in2, out3 */
  case OP_Divide:                /* same as TK_SLASH, in1, in2, out3 */
  case OP_Remainder: {           /* same as TK_REM, in1, in2, out3 */
@@ -1586,16 +1682,15 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 -    MemSetTypeFlag(pOut, MEM_Real);
 -#endif
 -  }
-+  vdbeOpArith(p, pOp);
-   break;
+-  break;
 -
 -arithmetic_result_is_null:
 -  sqlite3VdbeMemSetNull(pOut);
--  break;
++  vdbeOpArith(p, pOp);
+   break;
  }
  
- /* Opcode: CollSeq P1 * * P4
-@@ -98882,142 +100105,7 @@
+@@ -98624,142 +99943,7 @@
  case OP_Le:               /* same as TK_LE, jump, in1, in3 */
  case OP_Gt:               /* same as TK_GT, jump, in1, in3 */
  case OP_Ge: {             /* same as TK_GE, jump, in1, in3 */
@@ -1739,7 +1834,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
    break;
  }
  
-@@ -99579,298 +100667,14 @@
+@@ -99321,359 +100505,14 @@
  ** equivalent.  In this case, all content loading can be omitted.
  */
  case OP_Column: {            /* ncycle */
@@ -1865,7 +1960,13 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 -    rc = sqlite3VdbeHandleMovedCursor(pC);
 -    if( rc ) goto abort_due_to_error;
 -    goto op_column_restart;
--  }
++  switch( vdbeOpColumn(p, pOp, &rc, colCacheCtr) ){
++    case VS_NEXT:     break;
++    case VS_CORRUPTJ: pOp = &aOp[aOp[0].p3-1]; break;
++    case VS_NOMEM:    goto no_mem;
++    case VS_TOOBIG:   goto too_big;
++    default:          goto abort_due_to_error;
+   }
 -
 -  /* Make sure at least the first p2+1 entries of the header have been
 -  ** parsed and valid information is in aOffset[] and pC->aType[].
@@ -1961,30 +2062,91 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 -  assert( t==pC->aType[p2] );
 -  if( pC->szRow>=aOffset[p2+1] ){
 -    /* This is the common case where the desired content fits on the original
--    ** page - where the content is not on an overflow page */
+-    ** page - where the content is not on an overflow page.
+-    **
+-    ** The big switch() is an in-line variant of sqlite3VdbeSerialGet() that
+-    ** has been optimized for the OP_Column opcode.
+-    */
 -    zData = pC->aRow + aOffset[p2];
--    if( t<12 ){
--      sqlite3VdbeSerialGet(zData, t, pDest);
--    }else{
--      /* If the column value is a string, we need a persistent value, not
--      ** a MEM_Ephem value.  This branch is a fast short-cut that is equivalent
--      ** to calling sqlite3VdbeSerialGet() and sqlite3VdbeDeephemeralize().
--      */
--      static const u16 aFlag[] = { MEM_Blob, MEM_Str|MEM_Term };
--      pDest->n = len = (t-12)/2;
--      pDest->enc = encoding;
--      if( pDest->szMalloc < len+2 ){
--        if( len>db->aLimit[SQLITE_LIMIT_LENGTH] ) goto too_big;
+-    switch( t ){
+-      case 0:
+-      case 11:
 -        pDest->flags = MEM_Null;
--        if( sqlite3VdbeMemGrow(pDest, len+2, 0) ) goto no_mem;
--      }else{
--        pDest->z = pDest->zMalloc;
+-        break;
+-      case 1:
+-        pDest->u.i = ONE_BYTE_INT(zData);
+-        pDest->flags = MEM_Int;
+-        testcase( pDest->u.i<0 );
+-        break;
+-      case 2:
+-        pDest->u.i = TWO_BYTE_INT(zData);
+-        pDest->flags = MEM_Int;
+-        testcase( pDest->u.i<0 );
+-        break;
+-      case 3:
+-        pDest->u.i = THREE_BYTE_INT(zData);
+-        pDest->flags = MEM_Int;
+-        testcase( pDest->u.i<0 );
+-        break;
+-      case 4:
+-        pDest->u.i = FOUR_BYTE_INT(zData);
+-        pDest->flags = MEM_Int;
+-        testcase( pDest->u.i<0 );
+-        break;
+-      case 5:
+-        pDest->u.i = SIX_BYTE_INT(zData);
+-        pDest->flags = MEM_Int;
+-        testcase( pDest->u.i<0 );
+-        break;
+-      case 6: {
+-        pDest->u.i = (i64)sqlite3Get8byte(zData);
+-        pDest->flags = MEM_Int;
+-        testcase( pDest->u.i<0 );
+-        break;
 -      }
--      memcpy(pDest->z, zData, len);
--      pDest->z[len] = 0;
--      pDest->z[len+1] = 0;
--      pDest->flags = aFlag[t&1];
--    }
+-      case 7: {
+-        u64 x = sqlite3Get8byte(zData);
+-        swapMixedEndianFloat(x);
+-        pDest->flags = IsNaN(x) ? MEM_Null : MEM_Real;
+-        memcpy(&pDest->u.r, &x, sizeof(x));
+-        testcase( pDest->u.r<0 );
+-        break;
+-      }
+-      case 8:
+-      case 9: {
+-        pDest->u.i = t-8;
+-        pDest->flags = MEM_Int;
+-        break;
+-      }
+-      case 10:
+-        /* Internal use only: NULL with virtual table
+-        ** UPDATE no-change flag set */
+-        pDest->flags = MEM_Null|MEM_Zero;
+-        pDest->u.nZero = 0;
+-        pDest->n = 0;
+-        break;
+-      default: {
+-        /* If the column value is a string or blob, we need a persistent
+-        ** value, not a MEM_Ephem value.  This case is a fast short-cut
+-        ** that is equivalent to calling sqlite3VdbeSerialGet() and
+-        ** sqlite3VdbeDeephemeralize().
+-        */
+-        static const u16 aFlag[] = { MEM_Blob, MEM_Str|MEM_Term };
+-        pDest->n = len = (t-12)/2;
+-        pDest->enc = encoding;
+-        if( pDest->szMalloc < len+2 ){
+-          if( len>db->aLimit[SQLITE_LIMIT_LENGTH] ) goto too_big;
+-          pDest->flags = MEM_Null;
+-          if( sqlite3VdbeMemGrow(pDest, len+2, 0) ) goto no_mem;
+-        }else{
+-          pDest->z = pDest->zMalloc;
+-        }
+-        memcpy(pDest->z, zData, len);
+-        pDest->z[len] = 0;
+-        pDest->z[len+1] = 0;
+-        pDest->flags = aFlag[t&1];
+-      }
+-    } /* End of switch */
 -  }else{
 -    u8 p5;
 -    pDest->enc = encoding;
@@ -2020,13 +2182,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 -        goto abort_due_to_error;
 -      }
 -    }
-+  switch( vdbeOpColumn(p, pOp, &rc, colCacheCtr) ){
-+    case VS_NEXT:     break;
-+    case VS_CORRUPTJ: pOp = &aOp[aOp[0].p3-1]; break;
-+    case VS_NOMEM:    goto no_mem;
-+    case VS_TOOBIG:   goto too_big;
-+    default:          goto abort_due_to_error;
-   }
+-  }
 -
 -op_column_out:
 -  UPDATE_MAX_BLOBSIZE(pDest);
@@ -2044,7 +2200,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
  }
  
  /* Opcode: TypeCheck P1 P2 P3 P4 *
-@@ -100073,320 +100877,11 @@
+@@ -99863,355 +100702,11 @@
  **     only used inside an assert() and does not affect the end result.
  */
  case OP_MakeRecord: {
@@ -2109,7 +2265,11 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 -      pRec++;
 -      assert( zAffinity[0]==0 || pRec<=pLast );
 -    }while( zAffinity[0] );
--  }
++  switch( vdbeOpMakeRecord(p, pOp) ){
++    case VS_NEXT:  break;
++    case VS_NOMEM: goto no_mem;
++    default:       goto too_big;
+   }
 -
 -#ifdef SQLITE_ENABLE_NULL_TRIM
 -  /* NULLs can be safely trimmed from the end of the record, as long as
@@ -2263,12 +2423,24 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 -  }
 -  nByte = nHdr+nData;
 -
+-  /* If we are able to put an over-run area of 7 bytes on the end of the
+-  ** memory allocation into which the record is being constructed, then
+-  ** the encoding of integer values can go faster. This is only possible
+-  ** if SQLITE_MAX_LENGTH is no with 7 of INT32_MAX and if the host CPU
+-  ** byte-order is known at compile-time.
+-  */
+-#if SQLITE_MAX_LENGTH<=2147483640 && SQLITE_BYTEORDER>0
+-# define OVERRUN 7   /* We are able to allocate an overrun of 7 bytes */
+-#else
+-# define OVERRUN 0   /* No overrun will be available */
+-#endif
+-
 -  /* Make sure the output register has a buffer large enough to store
 -  ** the new record. The output register (pOp->p3) is not allowed to
 -  ** be one of the input registers (because the following call to
 -  ** sqlite3VdbeMemClearAndResize() could clobber the value before it is used).
 -  */
--  if( nByte+nZero<=pOut->szMalloc ){
+-  if( nByte+nZero<=pOut->szMalloc-OVERRUN ){
 -    /* The output register is already large enough to hold the record.
 -    ** No error checks or buffer enlargement is required */
 -    pOut->z = pOut->zMalloc;
@@ -2278,7 +2450,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 -    if( nByte+nZero>db->aLimit[SQLITE_LIMIT_LENGTH] ){
 -      goto too_big;
 -    }
--    if( sqlite3VdbeMemClearAndResize(pOut, (int)nByte) ){
+-    if( sqlite3VdbeMemClearAndResize(pOut, (int)nByte+OVERRUN) ){
 -      goto no_mem;
 -    }
 -  }
@@ -2321,6 +2493,27 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 -        }
 -        len = sqlite3SmallTypeSizes[serial_type];
 -        assert( len>=1 && len<=8 && len!=5 && len!=7 );
+-#if SQLITE_BYTEORDER==1234
+-        v = sqlite3BSwap64(v);
+-        if( OVERRUN ){
+-          static const u8 aShift[] = { 0, 56, 48, 40, 32, 16, 0, 0 };
+-          v >>= aShift[serial_type];
+-          memcpy(zPayload, &v, 8);
+-        }else{
+-          /* Test this limb by compiling with -DSQLITE_MAX_LENGTH=2147483647 */
+-          memcpy(zPayload, (u8*)&v + 8 - len, len);
+-        }
+-#elif SQLITE_BYTEORDER==4321
+-        if( OVERRUN ){
+-          static const u8 aShift[] = { 0, 56, 48, 40, 32, 16, 0, 0 };
+-          v <<= aShift[serial_type];
+-          memcpy(zPayload, &v, 8);
+-        }else{
+-          /* Test this limb by compiling with -DSQLITE_MAX_LENGTH=2147483647 */
+-          memcpy(zPayload, (u8*)&v + 8 - len, len);
+-        }
+-#else
+-        /* Test this limb by compiling with -DSQLITE_BYTEORDER=0 */
 -        switch( len ){
 -          default: zPayload[7] = (u8)(v&0xff); v >>= 8;
 -                   zPayload[6] = (u8)(v&0xff); v >>= 8;
@@ -2336,6 +2529,8 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 -                   /* no break */ deliberate_fall_through
 -          case 1:  zPayload[0] = (u8)(v&0xff);
 -        }
+-#endif
+-#undef OVERRUN  /* We are done with the OVERRUN macro now */
 -        zPayload += len;
 -      }
 -    }else if( serial_type<0x80 ){
@@ -2356,11 +2551,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 -    }
 -    if( pRec==pLast ) break;
 -    pRec++;
-+  switch( vdbeOpMakeRecord(p, pOp) ){
-+    case VS_NEXT:  break;
-+    case VS_NOMEM: goto no_mem;
-+    default:       goto too_big;
-   }
+-  }
 -  assert( nHdr==(int)(zHdr - (u8*)pOut->z) );
 -  assert( nByte==(int)(zPayload - (u8*)pOut->z) );
 -
@@ -2369,7 +2560,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
    break;
  }
  
-@@ -102193,124 +102688,7 @@
+@@ -102012,124 +102507,7 @@
  ** AUTOINCREMENT feature.
  */
  case OP_NewRowid: {           /* out2 */
@@ -2495,7 +2686,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
    break;
  }
  
-@@ -102352,90 +102730,7 @@
+@@ -102171,90 +102549,7 @@
  ** for indices is OP_IdxInsert.
  */
  case OP_Insert: {
@@ -2587,7 +2778,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
    break;
  }
  
-@@ -102976,37 +103271,11 @@
+@@ -102798,36 +103093,10 @@
  ** configured to use Next, not Prev.
  */
  case OP_Rewind: {        /* jump0, ncycle */
@@ -2615,21 +2806,20 @@ The moved code is byte-identical to the original apart from those rewrites, and 
 -    rc = sqlite3BtreeFirst(pCrsr, &res);
 -    pC->deferredMoveto = 0;
 -    pC->cacheStatus = CACHE_STALE;
-+  switch( vdbeOpRewind(p, pOp, &rc) ){
-+    case VS_NEXT:    break;
-+    case VS_JUMP_P2: goto jump_to_p2;
-+    default:         goto abort_due_to_error;
-   }
+-  }
 -  if( rc ) goto abort_due_to_error;
 -  pC->nullRow = (u8)res;
 -  if( pOp->p2>0 ){
 -    VdbeBranchTaken(res!=0,2);
 -    if( res ) goto jump_to_p2;
--  }
++  switch( vdbeOpRewind(p, pOp, &rc) ){
++    case VS_NEXT:    break;
++    case VS_JUMP_P2: goto jump_to_p2;
++    default:         goto abort_due_to_error;
+   }
    break;
  }
- 
-@@ -103090,59 +103359,14 @@
+@@ -102912,59 +103181,14 @@
  ** invoked.  This opcode advances the cursor to the next sorted
  ** record, or jumps to P2 if there are no more sorted records.
  */
@@ -2695,7 +2885,7 @@ The moved code is byte-identical to the original apart from those rewrites, and 
  }
  
  /* Opcode: IdxInsert P1 P2 P3 P4 P5
-@@ -104442,113 +104666,12 @@
+@@ -104290,113 +104514,12 @@
  */
  case OP_AggInverse:
  case OP_AggStep: {
