@@ -3615,8 +3615,7 @@ fn renumber_states(text: &str, numbering: &[u32]) -> String {
     out
 }
 
-/// Number the `n` states of a dispatch level by level from state 0.
-/// First come the states it passes control to, then the states those pass control to, and so on.
+/// Number the `n` states of a dispatch in breadth-first order of its transitions from state 0.
 /// States that pass control to each other then get close numbers, and so share a switch group.
 /// An interpreter loop's dispatch state and its handlers land in one group that way.
 /// Returns the new number of each state; state 0 keeps 0, since the dispatch starts there.
