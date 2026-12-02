@@ -166,28 +166,28 @@ url = "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellche
 url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/279056930"
 
 [[tools.spinel]]
-version = "b1354828a189b02d900d15f64c05b5b96b0e5dc2"
+version = "13ec4862e649cb93f58a39ba544812982b5f367f"
 backend = "http:spinel"
-specifiers = ["b1354828a189b02d900d15f64c05b5b96b0e5dc2"]
+specifiers = ["13ec4862e649cb93f58a39ba544812982b5f367f"]
 
 [tools.spinel.options]
 strip_components = "1"
 
 [tools.spinel."platforms.linux-arm64"]
-checksum = "sha256:055242cf4d39663445b0857512e5e64eff3ad3755a1fe370dac401515b17e194"
-url = "https://github.com/matz/spinel/archive/b1354828a189b02d900d15f64c05b5b96b0e5dc2.tar.gz"
+checksum = "sha256:17687943ac1a517a570715beb3d8680b769b5f59a80ec2a62274bf46dd31cead"
+url = "https://github.com/matz/spinel/archive/13ec4862e649cb93f58a39ba544812982b5f367f.tar.gz"
 
 [tools.spinel."platforms.linux-x64"]
-checksum = "sha256:055242cf4d39663445b0857512e5e64eff3ad3755a1fe370dac401515b17e194"
-url = "https://github.com/matz/spinel/archive/b1354828a189b02d900d15f64c05b5b96b0e5dc2.tar.gz"
+checksum = "sha256:17687943ac1a517a570715beb3d8680b769b5f59a80ec2a62274bf46dd31cead"
+url = "https://github.com/matz/spinel/archive/13ec4862e649cb93f58a39ba544812982b5f367f.tar.gz"
 
 [tools.spinel."platforms.macos-arm64"]
-checksum = "blake3:31604ce50decd0e2ac68de583f3b2e567e76de85283f9cdbf0d40808b613f302"
-url = "https://github.com/matz/spinel/archive/b1354828a189b02d900d15f64c05b5b96b0e5dc2.tar.gz"
+checksum = "sha256:17687943ac1a517a570715beb3d8680b769b5f59a80ec2a62274bf46dd31cead"
+url = "https://github.com/matz/spinel/archive/13ec4862e649cb93f58a39ba544812982b5f367f.tar.gz"
 
 [tools.spinel."platforms.macos-x64"]
-checksum = "sha256:055242cf4d39663445b0857512e5e64eff3ad3755a1fe370dac401515b17e194"
-url = "https://github.com/matz/spinel/archive/b1354828a189b02d900d15f64c05b5b96b0e5dc2.tar.gz"
+checksum = "sha256:17687943ac1a517a570715beb3d8680b769b5f59a80ec2a62274bf46dd31cead"
+url = "https://github.com/matz/spinel/archive/13ec4862e649cb93f58a39ba544812982b5f367f.tar.gz"
 
 [[tools.wasi-sdk]]
 version = "34"

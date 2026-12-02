@@ -35,7 +35,7 @@ filter_bins = ["none"]
 # `.spinel-dist` gives the build its revision, which `spinel --version` then prints.
 # The tests and the benchmarks of Spinel itself are half of the tree, and nothing here reads them.
 [tools.spinel]
-version = "b1354828a189b02d900d15f64c05b5b96b0e5dc2"
+version = "13ec4862e649cb93f58a39ba544812982b5f367f"
 url = "https://github.com/matz/spinel/archive/{{version}}.tar.gz"
 strip_components = 1
 bin_path = "bin"
