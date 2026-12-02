@@ -472,11 +472,11 @@ class _HostRow(Sqlite3BindingRt.Fn):
                 str.memcpy(Ptr[byte](q.as_byte()), m.data + p, n)
                 row.append(str(q, n))
         _rows.append("|".join(row))
-        return [Sqlite3BindingRt.Val.of_i32(UInt[32](0))]
+        return List[Sqlite3BindingRt.Val]()
 
 _hr = _HostRow()
 _env = Dict[str, Sqlite3BindingRt.Extern]()
-_env["host_row"] = Sqlite3BindingRt.Extern.of_fn(_hr, "i32,i32->i32")
+_env["host_row"] = Sqlite3BindingRt.Extern.of_fn(_hr, "i32,i32->")
 _imp = Dict[str, Dict[str, Sqlite3BindingRt.Extern]]()
 _imp["env"] = _env
 _i = Sqlite3Binding(_imp, List[str](), Dict[str, str](), Dict[str, str]())
