@@ -83,7 +83,7 @@ Nothing of the killed build stays in the build cache, so the next run builds the
 | Run | Limit of one build |
 | --- | --- |
 | without `ultra_slow_test` | 600 s |
-| with `ultra_slow_test` | 3600 s |
+| with `ultra_slow_test` | 1800 s |
 
 `$DEWASM_BUILD_TIMEOUT` sets the limit in seconds for every run.
 `cargo xtask record-speed` reads the same variable for its builds.

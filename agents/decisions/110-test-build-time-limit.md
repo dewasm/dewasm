@@ -3,15 +3,15 @@
 Status: **Accepted, 2026-12-02.**
 The Codon, Spinel, Go, and Java test suites kill a compiler build at a time limit.
 The test then fails.
-The limit is 600 s, or 3600 s in a run with the `ultra` category, the same for all four.
+The limit is 600 s, or 1800 s in a run with the `ultra` category, the same for all four.
 `$DEWASM_BUILD_TIMEOUT` sets it, as it does for the speed run.
 
 ## Context
 
 These four suites build each program with `codon build`, `spinel`, `go build`, or `javac`.
 That build had no bound.
-No `ultra` run of Codon has finished.
 A Codon `ultra` run on 2026-12-02 was stopped by hand.
+No `ultra` run of Codon had finished before then.
 Spinel's `ultra` run on the same day finished in 242 s.
 The compilers can stay in one build for a very long time:
 
@@ -38,9 +38,14 @@ It never decides which cases run; the category does.
   In a run without `ultra_slow_test`, the longest build took about a minute on a CI runner.
   On CI's `slow_test` run of `main`, no test binary of the four took more than 93 s.
   So its limit, 600 s, is ten times the longest build.
-  A run with `ultra_slow_test` builds the largest apps, so its limit is 3600 s.
-  The local `ultra` run of 2026-12-02 took 1484 s for all of Go, CRuby's build included.
-  Java took 164 s, and Codon's debug builds of the largest apps take tens of minutes.
+  A run with `ultra_slow_test` builds the largest apps, so its limit is 1800 s.
+  The longest build on record is Go's packed CRuby case: 571 s, alone, from empty caches.
+  Go's other CRuby case took 497 s the same way, on 2026-12-02.
+  So 1800 s is three times the longest build, and leaves room for a loaded host.
+  In the `ultra` run of the same day, Go's whole e2e suite took 1464 s, under 1800 s.
+  The suites of Codon and Spinel took 133 s and 166 s; neither builds the largest apps.
+  Java's whole crate took 164 s.
+  *Changed 2026-12-02: the first limit was 3600 s, set before these builds were measured.*
 - **The compiler is killed with every process under it.**
   `codon build` starts `clang++` and `dsymutil`, and `spinel` starts `clang`.
   `go build` starts `compile`, `asm`, and `link`; `javac` is one JVM that starts no process.
@@ -78,9 +83,7 @@ It never decides which cases run; the category does.
 - Positive: an `ultra` run ends, and a build that never ends costs one limit.
 - Negative: a loaded host can push a real build past the limit.
   The message names `$DEWASM_BUILD_TIMEOUT`, and a rerun of that case with a larger value passes.
-- Negative: no `ultra` run of Codon has finished yet.
-  So 3600 s is not measured against its largest builds.
-  The first finished run is the evidence to keep it or change it.
+- Negative: in an `ultra` run, a build that never ends fails only after 30 minutes.
 - Negative: Spinel's own files of a killed build, `spinel_out_*.c` and its object file, stay in `$TMPDIR`.
 - Carry-over: a few tests build one small fixed program with no limit.
   Those are Java's `function_names` and `module_name`, and Go's `vet`.
