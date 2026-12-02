@@ -44,6 +44,10 @@ A method stays under 8000 bytes, not just under the 64 KB limit of the class fil
   In source order, the two hottest states of the converted unkernel sat in different groups.
   Those are the fetch of a guest instruction and its default handler.
   So 39% of all transitions left a group, each through a method return and a call.
+- **A final, unconditional transition to a state of at most 16 lines takes that state's body.**
+  An interpreter's handlers end by jumping to its fetch, and the fetch looks up the next handler.
+  With the fetch copied into each handler, every guest instruction passes the `switch` once, not twice.
+  The copy is one level deep, and its transitions count as leaving the copying state when numbering.
 - **A `br_table` over dispatch states looks the state up in a table.**
   It applies when every target is a state and moves no value.
   An interpreter loop then makes one indirect jump per instruction instead of two.
@@ -53,8 +57,10 @@ A method stays under 8000 bytes, not just under the 64 KB limit of the class fil
   Each function type with at most one result gets an interface `Sig{k}` and helpers.
   An entry of a defined function carries it behind that interface, and `call_indirect` calls it unboxed.
   An entry from another module or the host fails the type check and goes through the boxed `Fn`.
-  The boxed `Fn` of an entry adapts the typed one through one lambda site per type.
-  So building a table creates no more lambda classes than before.
+- **A table entry is an instance of one class per type, not a lambda per function.**
+  The class `Fn{k}` holds an id and switches on it, over classes of 512 cases for a larger type.
+  The JVM spins a class for every lambda site: the unkernel's 8615 entries took 0.48 s to build.
+  One class per type also makes the call at a `call_indirect` site monomorphic, so HotSpot inlines it.
 - **Linear memory is read through `MethodHandles.byteArrayViewVarHandle` views of the `byte[]`.**
   `ByteBuffer.checkIndex` alone took 10.6% of the samples after the first change.
 
@@ -69,28 +75,31 @@ The sqlite3 script with 400,000 rows, measured after each change:
 | State tables | 1.60 s | 0.25 s |
 | Typed `call_indirect` | 1.57 s | 0.25 s |
 | Groups that loop, breadth-first numbering | 1.56 s | 0.25 s |
+| Copied jumps, one class per type | 1.47 s | 0.24 s |
 
 `cargo xtask record-speed dewasm-java`, one run before and one after, JDK 25, arm64-darwin:
 
 | Workload | Before | After | Change |
 | --- | --- | --- | --- |
-| `app/sqlite3_query` | 2245.7 ms | 782.1 ms | -65.2% |
-| `app/sqlite3_mod_query` | 2171.2 ms | 902.8 ms | -58.4% |
-| `wat/call_indirect` | 47.8 ns | 20.7 ns | -56.6% |
-| `wat/mem_narrow` | 4.4 ns | 2.9 ns | -33.5% |
-| `c/wordcount` | 3.4 ns | 2.7 ns | -21.0% |
-| `c/sha256` | 568.2 ns | 511.1 ns | -10.0% |
-| Geometric mean of 22 | | | -15.7% |
+| `app/sqlite3_query` | 2245.7 ms | 742.6 ms | -66.9% |
+| `app/sqlite3_mod_query` | 2171.2 ms | 906.3 ms | -58.3% |
+| `wat/call_indirect` | 47.8 ns | 7.3 ns | -84.8% |
+| `wat/mem_narrow` | 4.4 ns | 3.0 ns | -32.7% |
+| `c/wordcount` | 3.4 ns | 2.9 ns | -14.3% |
+| `c/sha256` | 568.2 ns | 532.6 ns | -6.3% |
+| Geometric mean of 22 | | | -18.8% |
 
-Every other workload moved by less than 9%.
-`app/cowsay` and `app/minigzip` read +2.1%; a median of 10 alternating runs showed neither slower.
+Every other workload moved by less than 4%.
+`app/cowsay` read +3.9%, but a median of 12 alternating runs went from 85.5 to 86 ms.
 
 The interpreter loop of the converted unkernel (`kwemu`, aarch64 in Zig) gains most from the dispatch:
 
-| Guest workload, median of 3 | Decision 30 | Split changes | Groups that loop | Numbering |
-| --- | --- | --- | --- | --- |
-| Shell loop, 20,000 iterations | 42.75 s | 10.3 s | 8.9 s | 7.5 s |
-| `gzip` of 4 MiB | 23.72 s | 5.0 s | 4.6 s | 4.2 s |
+| Guest workload, median of 3 | Decision 30 | Split changes | Groups that loop | Numbering | Copied jumps |
+| --- | --- | --- | --- | --- | --- |
+| Shell loop, 20,000 iterations | 42.75 s | 10.3 s | 8.9 s | 7.5 s | 5.9 s |
+| `gzip` of 4 MiB | 23.72 s | 5.0 s | 4.6 s | 4.2 s | 3.5 s |
+
+One class per type then cut the unkernel's first prompt from 1.65 to 1.31 s.
 
 ## Rejected alternatives
 
@@ -113,6 +122,10 @@ The interpreter loop of the converted unkernel (`kwemu`, aarch64 in Zig) gains m
 - **Frame fields copied into locals inside each part.**
   A part reloads `f` after every call it makes, which locals would avoid.
   The copies on entry and exit cost more: the sqlite3 script took 1.77 s instead of 1.64 s.
+- **Bounds checked once, by the `VarHandle` alone.**
+  That needs the array as long as the memory, so `grow` would copy on every page.
+  With the explicit check removed outright, the unkernel's guest loop gained 3% and `gzip` 8%.
+  That is the most it can give, and growing one page at a time would turn quadratic.
 - **Globals as primitive fields.**
   The boxed global behind the stack pointer showed in the profile as `Integer.valueOf`.
   Making it an `int` field left the sqlite3 script at the same time.
@@ -123,5 +136,5 @@ The interpreter loop of the converted unkernel (`kwemu`, aarch64 in Zig) gains m
 - Negative: a split function holds more methods, one per state on top of its parts.
   `sqlite3VdbeExec` went from 376 part methods to 480.
 - Carry-over: imports and exports still pass `Object[]`, so their arguments are boxed.
-  An interpreter loop still pays a `switch` and a call per state transition inside a group.
-  The converted unkernel runs its guest 2.6 times slower than the Go output, against 15 times before.
+  An interpreter loop still pays a `switch` per guest instruction, as native code pays its jump.
+  The converted unkernel runs its guest 2.1 times slower than the Go output, against 15 times before.
