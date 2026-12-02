@@ -684,6 +684,7 @@ dewasm_test_helper::standalone_env_e2e!(Python);
 // The standalone entrypoint's handling of deep recursion (issue #31).
 dewasm_test_helper::deep_recursion_e2e!(Python);
 dewasm_test_helper::folded_temp_reuse_e2e!(Python);
+dewasm_test_helper::memory_operand_wrap_e2e!(Python);
 
 dewasm_test_helper::mruby_eh_e2e!(Python);
 dewasm_test_helper::cowsay_args_e2e!(Python);

@@ -863,6 +863,7 @@ dewasm_test_helper::standalone_env_e2e!(Codon);
 // So the entrypoint needs no special handling for it.
 dewasm_test_helper::deep_recursion_e2e!(Codon);
 dewasm_test_helper::folded_temp_reuse_e2e!(Codon);
+dewasm_test_helper::memory_operand_wrap_e2e!(Codon);
 
 // The Codon category criterion is the build cost the case's own artifact pays.
 // CI keeps no `codon build` cache between runs, so every run pays it fresh.

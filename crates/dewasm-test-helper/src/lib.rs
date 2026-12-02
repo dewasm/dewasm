@@ -16,6 +16,7 @@ mod fixtures;
 mod folding;
 mod glue;
 mod library;
+mod memory_operands;
 mod multimodule;
 mod nes;
 mod pty;
@@ -57,6 +58,7 @@ pub use library::{
     run_library_case, LibraryCase, CUSTOM_WASI_PROVIDER, LIBRARY_ADD, PARTIAL_OVERRIDE,
     STDIO_CAPTURE, WASI_IMPORT_OVERRIDE,
 };
+pub use memory_operands::run_memory_operand_wrap;
 pub use multimodule::{run_multi_module_case, MultiModuleCase, EMBEDDED_COEXIST, SHARED_TABLE};
 pub use nes::{
     alter_ego_rom_path, nes_frame_snapshot_path, nes_frame_to_ppm, nes_wasm_path,
@@ -441,6 +443,22 @@ macro_rules! folded_temp_reuse_e2e {
         #[test]
         fn folded_temp_reuse() {
             $crate::run_folded_temp_reuse(&$lang);
+        }
+    };
+}
+
+/// One `#[test]` requiring `$lang`'s `memory.copy`/`memory.fill` to reduce wrapped operands.
+/// Convert `memory_operand_wrap.wat` standalone and run it.
+/// Require "ok" on standard output and then the trap's exit code, 134.
+/// See [`run_memory_operand_wrap`].
+/// No glue: the fixture checks its own results.
+/// Every backend calls this, whether its call site or its unit does the reduction.
+#[macro_export]
+macro_rules! memory_operand_wrap_e2e {
+    ($lang:expr) => {
+        #[test]
+        fn memory_operand_wrap() {
+            $crate::run_memory_operand_wrap(&$lang);
         }
     };
 }

@@ -1,4 +1,7 @@
 def copy(self, dst, src, length):
+    dst &= 0xFFFFFFFF
+    src &= 0xFFFFFFFF
+    length &= 0xFFFFFFFF
     self.check(dst, length)
     self.check(src, length)
     if length == 0:

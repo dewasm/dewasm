@@ -43,6 +43,7 @@ dewasm_test_helper::standalone_dir_e2e!(Spinel);
 dewasm_test_helper::standalone_env_e2e!(Spinel);
 dewasm_test_helper::deep_recursion_e2e!(Spinel);
 dewasm_test_helper::folded_temp_reuse_e2e!(Spinel);
+dewasm_test_helper::memory_operand_wrap_e2e!(Spinel);
 
 // The category criterion is the build cost of the case's own artifact, as for Codon.
 // CI keeps no `spinel` build between runs, so every run pays it.

@@ -622,6 +622,7 @@ dewasm_test_helper::standalone_env_e2e!(Perl);
 // The case checks that the entrypoint still surfaces `proc_exit(42)` through deep guest recursion.
 dewasm_test_helper::deep_recursion_e2e!(Perl);
 dewasm_test_helper::folded_temp_reuse_e2e!(Perl);
+dewasm_test_helper::memory_operand_wrap_e2e!(Perl);
 
 dewasm_test_helper::mruby_eh_e2e!(Perl);
 dewasm_test_helper::cowsay_args_e2e!(Perl);
