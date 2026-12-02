@@ -157,12 +157,10 @@ impl BackendUnderTest for Java {
             .filter(|p| p.extension().is_some_and(|e| e == "java"))
             .collect();
         sources.sort();
-        let build = javac_command()
-            .arg("-d")
-            .arg(dir)
-            .args(&sources)
-            .output()
-            .expect("spawn javac");
+        let build = dewasm_test_helper::build_output(
+            javac_command().arg("-d").arg(dir).args(&sources),
+            dewasm_test_helper::test_build_limit(cfg!(feature = "ultra_slow_test")),
+        );
         // A compile failure is surfaced as the `javac` `Output`.
         // The caller's `status.success()` assertion then reports it.
         if !build.status.success() {

@@ -31,8 +31,6 @@ use std::process::{Command, Output};
 
 use dewasm_backend_go::find_go;
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// The cache directory of the `go` in use, found once per test binary.
 fn cache_dir(go: &Path) -> &'static Path {
     static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
@@ -45,6 +43,7 @@ fn cache_dir(go: &Path) -> &'static Path {
 /// `Err(Output)` carries the `go build` failure.
 /// A piped run can then report it via `status.success()`, while a pseudo-terminal run panics on it.
 /// A missing `go` toolchain is a loud failure.
+/// So is a build still running at [`dewasm_test_helper::test_build_limit`].
 pub fn build_go(source: &str) -> Result<PathBuf, Output> {
     let go =
         find_go().expect("go toolchain not found on PATH (or $DEWASM_GO): see docs/testing.md");
@@ -53,35 +52,18 @@ pub fn build_go(source: &str) -> Result<PathBuf, Output> {
     source.hash(&mut hasher);
     let hash = hasher.finish();
 
-    let cache = cache_dir(&go);
-    let bin = cache.join(format!("prog-{hash:016x}"));
-    if bin.exists() {
-        return Ok(bin);
-    }
-
-    // Both the sources and the binary get per-attempt unique names.
+    // Each attempt writes sources of its own (issue #19).
     // Two threads with the same hash (the two `cowsay_*_e2e!` cases) may build at the same time.
     // A shared source path would let one truncate the file mid-read of the other's `go build`.
-    // That was issue #19.
-    // Only the final rename onto the cache key is shared, and that is atomic.
-    let unique = format!(
-        "{hash:016x}.{}.{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    );
-    let tmp_bin = cache.join(format!("prog-{unique}"));
-
-    let package = package_clause(source);
-    let build = if package == "main" {
-        let src = cache.join(format!("src-{unique}.go"));
-        std::fs::write(&src, source).unwrap();
-        let build = run_build(&go, &tmp_bin, &src, None);
-        if build.status.success() {
-            let _ = std::fs::remove_file(&src);
+    let limit = dewasm_test_helper::test_build_limit(cfg!(feature = "ultra_slow_test"));
+    let cache = cache_dir(&go);
+    dewasm_test_helper::build_cached(cache, &format!("prog-{hash:016x}"), limit, |attempt| {
+        let package = package_clause(source);
+        if package == "main" {
+            let src = attempt.write_input(".go", source);
+            return go_build(&go, &attempt.output(), &src, None);
         }
-        build
-    } else {
-        let dir = cache.join(format!("mod-{unique}"));
+        let dir = attempt.input("");
         let pkg_dir = dir.join(package);
         std::fs::create_dir_all(&pkg_dir).unwrap();
         std::fs::write(dir.join("go.mod"), "module dewasmtest\n\ngo 1.21\n").unwrap();
@@ -95,18 +77,8 @@ pub fn build_go(source: &str) -> Result<PathBuf, Output> {
         .unwrap();
         // Build the module's root package (`.`).
         // It pulls in the artifact package through the import above.
-        let build = run_build(&go, &tmp_bin, std::path::Path::new("."), Some(&dir));
-        if build.status.success() {
-            let _ = std::fs::remove_dir_all(&dir);
-        }
-        build
-    };
-    // A failed build leaves its sources behind: the compiler's messages name their paths.
-    if !build.status.success() {
-        return Err(build);
-    }
-    let _ = std::fs::rename(&tmp_bin, &bin);
-    Ok(bin)
+        go_build(&go, &attempt.output(), Path::new("."), Some(&dir))
+    })
 }
 
 /// Build the Go module the caller has already laid out in `dir` and return the binary's path.
@@ -115,24 +87,24 @@ pub fn build_go(source: &str) -> Result<PathBuf, Output> {
 /// The multi-module cases use this instead of [`build_go`].
 /// Their artifacts are several files by design (that is what the case is about).
 /// So there is no single source to key a cache on, and each case gets a fresh directory anyway.
-pub fn build_go_dir(dir: &std::path::Path) -> Result<PathBuf, Output> {
+pub fn build_go_dir(dir: &Path) -> Result<PathBuf, Output> {
     let go =
         find_go().expect("go toolchain not found on PATH (or $DEWASM_GO): see docs/testing.md");
     let bin = dir.join("prog");
-    let build = run_build(&go, &bin, std::path::Path::new("."), Some(dir));
+    let limit = dewasm_test_helper::test_build_limit(cfg!(feature = "ultra_slow_test"));
+    let build = dewasm_test_helper::build_output(
+        &mut go_build(&go, &bin, Path::new("."), Some(dir)),
+        limit,
+    );
     if !build.status.success() {
         return Err(build);
     }
     Ok(bin)
 }
 
+/// The `go build` of `target` into `out`.
 /// `cwd`, when given, is the temp module root the package layout is built from.
-fn run_build(
-    go: &std::path::Path,
-    out: &std::path::Path,
-    target: &std::path::Path,
-    cwd: Option<&std::path::Path>,
-) -> Output {
+fn go_build(go: &Path, out: &Path, target: &Path, cwd: Option<&Path>) -> Command {
     let mut cmd = Command::new(go);
     cmd.arg("build").arg("-o").arg(out).arg(target);
     if let Some(cwd) = cwd {
@@ -141,7 +113,7 @@ fn run_build(
         // It would otherwise pull this temporary module into a workspace that does not list it.
         cmd.env("GOWORK", "off");
     }
-    cmd.output().expect("spawn go build")
+    cmd
 }
 
 /// The package `source` declares.

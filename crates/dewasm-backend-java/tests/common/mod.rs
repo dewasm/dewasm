@@ -11,14 +11,13 @@ use std::process::Output;
 
 use dewasm_backend_java::javac_command;
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// Compile `source` (a single `Main.java`) into a content-addressed cache of class directories.
 /// Return the class directory's path.
 /// `Err(Output)` carries the `javac` failure.
 /// A caller can hand it straight back if it reports compile errors through `status.success()`.
 /// A caller that treats a compile failure as a bug panics on it.
 /// A missing `javac` is a loud failure (from `javac_command`).
+/// So is a build still running at [`dewasm_test_helper::test_build_limit`].
 ///
 /// The cache is keyed on the source, in a directory of the `javac` version that built it.
 /// Every suite in the crate shares it.
@@ -34,40 +33,18 @@ pub fn build_java(source: &str) -> Result<PathBuf, Output> {
     source.hash(&mut hasher);
     let hash = hasher.finish();
 
-    let cache = cache_dir();
-    let classdir = cache.join(format!("cls-{hash:016x}"));
-
-    if !classdir.join("Main.class").exists() {
-        // Compile into a per-attempt unique directory, then rename onto the cache key.
-        // Two threads with the same hash may build at the same time.
-        // Only the final rename is shared.
-        // So no reader ever sees a half-written class directory.
-        let tmp = cache.join(format!(
-            "cls-{hash:016x}.{}.{}",
-            std::process::id(),
-            COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&tmp).unwrap();
-        let src = tmp.join("Main.java");
+    let limit = dewasm_test_helper::test_build_limit(cfg!(feature = "ultra_slow_test"));
+    dewasm_test_helper::build_cached(cache_dir(), &format!("cls-{hash:016x}"), limit, |attempt| {
+        // `javac` takes the public class `Main` only from a file named `Main.java`.
+        let src = attempt.input("").join("Main.java");
+        std::fs::create_dir_all(src.parent().unwrap()).unwrap();
         std::fs::write(&src, source).unwrap();
-        let build = javac_command()
-            .arg("-d")
-            .arg(&tmp)
-            .arg(&src)
-            .output()
-            .expect("spawn javac");
-        if !build.status.success() {
-            return Err(build);
-        }
-        // A builder of the same source running at the same time may have claimed the key first.
-        // Then the rename fails and this attempt's directory is not needed.
-        // Drop it rather than leave it in `/tmp`.
-        if std::fs::rename(&tmp, &classdir).is_err() {
-            let _ = std::fs::remove_dir_all(&tmp);
-        }
-    }
-
-    Ok(classdir)
+        let classdir = attempt.output();
+        std::fs::create_dir_all(&classdir).unwrap();
+        let mut javac = javac_command();
+        javac.arg("-d").arg(classdir).arg(src);
+        javac
+    })
 }
 
 /// The cache directory of the `javac` in use, found once per test binary.

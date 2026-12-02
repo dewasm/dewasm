@@ -17,8 +17,6 @@ use std::process::{Command, Output};
 
 use dewasm_backend_codon::{codon_lib_dir, find_codon};
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// The loader-path environment variable for this platform.
 const LOADER_PATH_VAR: &str = if cfg!(target_os = "macos") {
     "DYLD_LIBRARY_PATH"
@@ -30,6 +28,7 @@ const LOADER_PATH_VAR: &str = if cfg!(target_os = "macos") {
 /// `Err(Output)` carries the `codon build` failure.
 /// So a piped run can report it via `status.success()`.
 /// A missing `codon` toolchain is a loud failure.
+/// So is a build still running at [`dewasm_test_helper::test_build_limit`].
 ///
 /// Every suite builds *debug*, for three reasons:
 /// - `-release` costs ~8x the compile time.
@@ -47,38 +46,14 @@ pub fn build_codon(source: &str) -> Result<PathBuf, Output> {
     let hash = hasher.finish();
 
     let cache = cache_dir(&codon);
-    let bin = cache.join(format!("prog-dbg-{hash:016x}"));
-    if bin.exists() {
-        return Ok(bin);
-    }
-
-    // Both the sources and the binary get per-attempt unique names.
-    // Two threads with the same hash may build at the same time.
-    // A shared source path would let one truncate the file mid-read of the other's build.
-    // Only the final rename onto the cache key is shared, and that is atomic.
-    let unique = format!(
-        "{hash:016x}.{}.{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    );
-    let tmp_bin = cache.join(format!("prog-dbg-{unique}"));
-    let src = cache.join(format!("src-{unique}.codon"));
-    std::fs::write(&src, source).unwrap();
-    let build = Command::new(&codon)
-        .arg("build")
-        .arg("-o")
-        .arg(&tmp_bin)
-        .arg(&src)
-        .output()
-        .expect("spawn codon build");
-    // A failed build leaves its source behind: the compiler's messages name its path.
-    if !build.status.success() {
-        return Err(build);
-    }
-    let _ = std::fs::remove_file(&src);
     ensure_runtime_dylibs(cache);
-    std::fs::rename(&tmp_bin, &bin).expect("move built binary into cache");
-    Ok(bin)
+    let limit = dewasm_test_helper::test_build_limit(cfg!(feature = "ultra_slow_test"));
+    dewasm_test_helper::build_cached(cache, &format!("prog-dbg-{hash:016x}"), limit, |attempt| {
+        let src = attempt.write_input(".codon", source);
+        let mut build = Command::new(&codon);
+        build.arg("build").arg("-o").arg(attempt.output()).arg(src);
+        build
+    })
 }
 
 /// The cache directory of the `codon` in use, found once per test binary.

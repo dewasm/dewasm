@@ -738,17 +738,7 @@ const DEFAULT_BUILD_TIMEOUT_S: u64 = 900;
 
 /// The limit of one artifact build: `$DEWASM_BUILD_TIMEOUT` in seconds, or the default.
 fn build_timeout() -> Result<Duration> {
-    parse_build_timeout(std::env::var("DEWASM_BUILD_TIMEOUT").ok().as_deref())
-}
-
-fn parse_build_timeout(value: Option<&str>) -> Result<Duration> {
-    let Some(value) = value else {
-        return Ok(Duration::from_secs(DEFAULT_BUILD_TIMEOUT_S));
-    };
-    let seconds: u64 = value.trim().parse().with_context(|| {
-        format!("$DEWASM_BUILD_TIMEOUT must be an integer number of seconds, got {value:?}")
-    })?;
-    Ok(Duration::from_secs(seconds))
+    dewasm_test_helper::build_timeout(Duration::from_secs(DEFAULT_BUILD_TIMEOUT_S))
 }
 
 /// Convert `bytes` with `target`'s backend and get it into runnable shape.
@@ -1322,16 +1312,5 @@ mod tests {
         assert_ne!(stem(Some("go1.27.1")), stem(Some("go1.27.4")));
         assert_eq!(stem(Some("go1.27.4")), stem(Some("go1.27.4")));
         assert_ne!(stem(None), stem(Some("go1.27.4")));
-    }
-
-    #[test]
-    fn the_build_limit_is_the_default_unless_the_variable_gives_seconds() {
-        let default = Duration::from_secs(DEFAULT_BUILD_TIMEOUT_S);
-        assert_eq!(parse_build_timeout(None).unwrap(), default);
-        assert_eq!(
-            parse_build_timeout(Some("1200")).unwrap(),
-            Duration::from_secs(1200)
-        );
-        assert!(parse_build_timeout(Some("20m")).is_err());
     }
 }
