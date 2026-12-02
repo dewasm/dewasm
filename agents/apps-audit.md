@@ -40,7 +40,7 @@ The entry then records that evidence so the investigation is not repeated.
 | LightningCSS | see below | unaudited (unverified fork build) | ⛔ deferred |
 | `ripgrep` 16.0.0 | Cargo build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, file access on every backend⁶) |
 | `minigzip` (`zlib` 1.4) | `wasi-sdk` build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, **every backend**⁷) |
-| `libpcap` 1.11.0 (BPF filter compiler) | `wasi-sdk` reactor build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, C-API on every backend⁸) |
+| `libpcap` 1.11.1 (BPF filter compiler) | `wasi-sdk` reactor build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, C-API on every backend⁸) |
 | tree-sitter 0.27.2 + `tree-sitter-json` 0.24.8 | `wasi-sdk` reactor build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, C-API on every backend¹⁰) |
 | Lua 5.4.7 | see below | no artifact to audit (SjLj build crashes `wasm-ld`, prebuilts broken) | ⛔ deferred |
 | PHP | see below | no artifact to audit (no maintained wasm32-wasip1 build) | ⛔ deferred |
@@ -218,7 +218,7 @@ So these live in a dedicated `run_gzip_cases` that each backend calls.
 It uses the bytes-capable `run_bytes`/`run_command_bytes` helpers.
 
 ⁸ **`libpcap` (Track A).**
-`libpcap` built from the upstream release of version 1.11.0 as a C-API library.
+`libpcap` built from the upstream release of version 1.11.1 as a C-API library.
 The build uses `wasi-sdk clang --target=wasm32-wasip1 -mexec-model=reactor`.
 It compiles only the platform-independent BPF-filter-compilation translation units.
 It has no capture backend.
