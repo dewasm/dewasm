@@ -135,6 +135,7 @@ An entry is numbered: `<N>-<slug>.md`, cited as "decision N".
 | 106 | [Spinel Backend, the Ruby Output with a Signed-Word i64](106-spinel-backend-signed-word-i64.md) | Accepted |
 | 107 | [Ruby i64 Helpers Compare against a Fixnum Bound First](107-ruby-fixnum-first-i64-bounds.md) | Accepted |
 | 108 | [Java Output Is Shaped for HotSpot's Compiler](108-java-output-for-hotspot.md) | Accepted |
+| 109 | [unkernel Example Runs Its Network and File Sharing as Converted Wasm Modules](109-unkernel-network-in-wasm.md) | Accepted |
 
 ## Adding a new decision
 

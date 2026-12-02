@@ -1,0 +1,22 @@
+[package]
+name = "kw9p"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wasi = "0.11"
+
+# Smaller wasm converts to smaller code in every language.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# A wasm module of its own, outside the dewasm workspace.
+[workspace]
