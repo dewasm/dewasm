@@ -148,7 +148,7 @@ Each case is ground-truthed against `wasmtime --dir`.
 The feature audit reports both as baseline-only (in scope).
 
 No new WASI unit was needed.
-The wide import lists below include functions no backend implements:
+The wide import lists below include `sock_*`, which no backend implements:
 
 - CPython imports `poll_oneoff`/`path_link`/`path_symlink`/`path_readlink`/`sock_*`;
 - CRuby imports `fd_renumber`/`poll_oneoff`/`path_readlink`.
@@ -251,7 +251,8 @@ See its header comment.
 - a baseline-wasm `setjmp`→0 / `longjmp`→trap stand-in.
 
 `libpcap` reports filter *syntax errors* via `longjmp`.
-Without the out-of-scope wasm exception-handling proposal, wasip1's `<setjmp.h>` refuses to compile.
+Without the wasm exception-handling proposal, wasip1's `<setjmp.h>` refuses to compile.
+The stand-in keeps the module free of that proposal, which Bash rejects.
 A valid filter, the only kind this example compiles, never takes the error path.
 So the stand-in changes no result.
 A filter that is not valid would trap rather than return an error.
