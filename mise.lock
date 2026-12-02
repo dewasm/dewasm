@@ -6,6 +6,7 @@ lockfile_version = 3
 version = "133"
 backend = "aqua:WebAssembly/binaryen"
 specifiers = ["133"]
+unsupported_platforms = ["linux-arm64"]
 
 [tools.binaryen."platforms.linux-x64"]
 checksum = "sha256:2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489"
@@ -23,26 +24,28 @@ url = "https://github.com/WebAssembly/binaryen/releases/download/version_133/bin
 url_api = "https://api.github.com/repos/WebAssembly/binaryen/releases/assets/580039734"
 
 [[tools.codon]]
-version = "0.20.7"
+version = "0.20.8"
 backend = "github:exaloop/codon"
-specifiers = ["0.20.7"]
+specifiers = ["0.20.8"]
+unsupported_platforms = ["macos-x64"]
 
 [tools.codon."platforms.linux-arm64"]
-checksum = "sha256:2ecbd910fc86dca29181510e47263fa5f0c0f45bdeeb76fc462dc8c720267af9"
+checksum = "sha256:9eab6363aeec058360a4aa296ad8f90e9e5cbafae256d35e78fe4bcfb4e99fff"
 checksum_source = "mise-versions"
-url = "https://github.com/exaloop/codon/releases/download/v0.20.7/codon-manylinux2014-aarch64.tar.gz"
-url_api = "https://api.github.com/repos/exaloop/codon/releases/assets/762194589"
+url = "https://github.com/exaloop/codon/releases/download/v0.20.8/codon-manylinux2014-aarch64.tar.gz"
+url_api = "https://api.github.com/repos/exaloop/codon/releases/assets/784239936"
 
 [tools.codon."platforms.linux-x64"]
-checksum = "sha256:ae558168bb495c392f9a18625518342eb38fc2debe72308aaeba9ad8d56db399"
+checksum = "sha256:3f1d1bed08dc35762a7a959adef02ad20d4ce5672aef758f3e898258d3d31d36"
 checksum_source = "mise-versions"
-url = "https://github.com/exaloop/codon/releases/download/v0.20.7/codon-manylinux2014-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/exaloop/codon/releases/assets/762194506"
+url = "https://github.com/exaloop/codon/releases/download/v0.20.8/codon-manylinux2014-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/exaloop/codon/releases/assets/784239727"
 
 [tools.codon."platforms.macos-arm64"]
-checksum = "sha256:6fa905d5308a4ac765779691e41f47cb621e2731a0e7dbe756e7da685f7e32fd"
-url = "https://github.com/exaloop/codon/releases/download/v0.20.7/codon-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/exaloop/codon/releases/assets/762194998"
+checksum = "sha256:20b10613b7c7dc5f00ff190c8299808c9a566787c3692bc5042d2e714e26a18c"
+checksum_source = "mise-versions"
+url = "https://github.com/exaloop/codon/releases/download/v0.20.8/codon-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/exaloop/codon/releases/assets/784240424"
 
 [[tools.go]]
 version = "1.27.4"
@@ -66,25 +69,25 @@ checksum = "sha256:2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38
 url = "https://dl.google.com/go/go1.27.4.darwin-amd64.tar.gz"
 
 [[tools.java]]
-version = "temurin-25.0.5+8.0.LTS"
+version = "temurin-25.0.5.1+2.0.LTS"
 backend = "core:java"
 specifiers = ["temurin-25"]
 
 [tools.java."platforms.linux-arm64"]
-checksum = "sha256:bb5b2ded252f21c6090cf780b0a408ad0d83bbb557e702955643557f13231880"
-url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5_8.tar.gz"
+checksum = "sha256:c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984"
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5.1_2.tar.gz"
 
 [tools.java."platforms.linux-x64"]
-checksum = "sha256:68982529869257d0ee6b824ec5aa270ff8b118bb438670da0b97ebdab178d7fb"
-url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5_8.tar.gz"
+checksum = "sha256:760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0"
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz"
 
 [tools.java."platforms.macos-arm64"]
-checksum = "sha256:36dc14d797aaff6d89aab302cd053fdba6207dfdcf772052fa7b023a94b0e857"
-url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5_8.tar.gz"
+checksum = "sha256:248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b"
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5.1_2.tar.gz"
 
 [tools.java."platforms.macos-x64"]
-checksum = "sha256:32cd4d2151c91aa00d0fc911edfd05245ed40fa6b1aa894d5f35c928cd67a59d"
-url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_x64_mac_hotspot_25.0.5_8.tar.gz"
+checksum = "sha256:b4b96fb7b9babd1b4faab1238e1835d0d7dd77b0690d220643c749a9ac00db36"
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_mac_hotspot_25.0.5.1_2.tar.gz"
 
 [[tools.python]]
 version = "3.15.2"
@@ -240,32 +243,32 @@ url = "https://github.com/kateinoigakukun/wasi-vfs/releases/download/v0.6.3/wasi
 url_api = "https://api.github.com/repos/kateinoigakukun/wasi-vfs/releases/assets/394907751"
 
 [[tools.wasmtime]]
-version = "50.0.2"
+version = "51.0.0"
 backend = "aqua:bytecodealliance/wasmtime"
-specifiers = ["50.0.2"]
+specifiers = ["51.0.0"]
 
 [tools.wasmtime."platforms.linux-arm64"]
-checksum = "sha256:c3665e79d97a8d42484f3d0320c2911441ca87c58daab3f360ff1cf8770b9960"
-url = "https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.2/wasmtime-v50.0.2-aarch64-linux.tar.xz"
-url_api = "https://api.github.com/repos/bytecodealliance/wasmtime/releases/assets/756423855"
+checksum = "sha256:a263f34aefad1b24ba4d9ca635ddfea415f4acfe3f3f1bb6d4525c34fc6a7397"
+url = "https://github.com/bytecodealliance/wasmtime/releases/download/v51.0.0/wasmtime-v51.0.0-aarch64-linux.tar.xz"
+url_api = "https://api.github.com/repos/bytecodealliance/wasmtime/releases/assets/772509637"
 provenance = "github-attestations"
 
 [tools.wasmtime."platforms.linux-x64"]
-checksum = "sha256:5db0ca8e838ab95a51ba9acdf11f42888bcd0092dda45a86129ae540c4fa952c"
-url = "https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.2/wasmtime-v50.0.2-x86_64-linux.tar.xz"
-url_api = "https://api.github.com/repos/bytecodealliance/wasmtime/releases/assets/756424225"
+checksum = "sha256:a18020674fac4107f329bc9ed720ea9c88e4b30a61e8a527787bcce051123d32"
+url = "https://github.com/bytecodealliance/wasmtime/releases/download/v51.0.0/wasmtime-v51.0.0-x86_64-linux.tar.xz"
+url_api = "https://api.github.com/repos/bytecodealliance/wasmtime/releases/assets/772509947"
 provenance = "github-attestations"
 
 [tools.wasmtime."platforms.macos-arm64"]
-checksum = "sha256:42b066764fb5ccd92f4378375202627b457be8ef0e85806784304ce9b07a721a"
-url = "https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.2/wasmtime-v50.0.2-aarch64-macos.tar.xz"
-url_api = "https://api.github.com/repos/bytecodealliance/wasmtime/releases/assets/756423910"
+checksum = "sha256:61dd882b44bcf854b301518781f407b9f6db4c6bd157a55f8f44b1f1357f93dc"
+url = "https://github.com/bytecodealliance/wasmtime/releases/download/v51.0.0/wasmtime-v51.0.0-aarch64-macos.tar.xz"
+url_api = "https://api.github.com/repos/bytecodealliance/wasmtime/releases/assets/772509684"
 provenance = "github-attestations"
 
 [tools.wasmtime."platforms.macos-x64"]
-checksum = "sha256:09ef39b5b7f6b6964f1aa718d9319e938b4a242e46155516e780988586bf8ee5"
-url = "https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.2/wasmtime-v50.0.2-x86_64-macos.tar.xz"
-url_api = "https://api.github.com/repos/bytecodealliance/wasmtime/releases/assets/756424271"
+checksum = "sha256:51767ef35ea3c2653205c09892f174b75e507cf8ffccfcba00ed557832f0e72d"
+url = "https://github.com/bytecodealliance/wasmtime/releases/download/v51.0.0/wasmtime-v51.0.0-x86_64-macos.tar.xz"
+url_api = "https://api.github.com/repos/bytecodealliance/wasmtime/releases/assets/772509983"
 provenance = "github-attestations"
 
 [[tools.wizer]]
