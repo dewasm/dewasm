@@ -12,6 +12,9 @@ The implementation covers:
 - the exception-handling (decision 69) and tail-call (decision 88) lowerings;
 - the full e2e surface.
 
+*Changed 2026-12-02: the e2e surface leaves out the cases of `ripgrep`, CRuby, and `zeroperl`.*
+*Their debug `codon build`s did not finish in a full `ultra` run; [decision 48](48-slow-test-speeds.md) has the rule.*
+
 Three items remain (issue #311):
 - the shared performance passes (`extract`/`licm`/`fuse`/`selfcall`);
 - the deep-crossing flat dispatch;

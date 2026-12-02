@@ -4,6 +4,9 @@
 //! - named glue string constants;
 //! - per-case macro calls.
 //!
+//! Which macros this file calls is the capability declaration.
+//! A macro left uncalled carries a REASON comment.
+//!
 //! Codon covers full WASI p1 including the file system, exception handling, and tail calls.
 //! So it runs the suite of every WASI kind and the `apps`/`fs_apps`/`capi` suites.
 //! It also runs both multi-module cases.
@@ -313,15 +316,6 @@ except Sqlite3ShellRt.Exit:
     pass
 "#;
 
-const CODON_RG_SEARCH_GLUE: &str = r#"_pre = Dict[str, str]()
-_pre["/work"] = "{scratch}"
-_i = Rg(Dict[str, Dict[str, RgRt.Extern]](), ["rg", "--sort", "path", "needle", "/work"], Dict[str, str](), _pre)
-try:
-    _i.exports["_start"].fn.invoke(List[RgRt.Val]())
-except RgRt.Exit:
-    pass
-"#;
-
 /// The guest module this converted interpreter loads (`cowsay.wasm`) is itself a cached app.
 /// So the whole app cache is preopened at `/apps`.
 const CODON_TOYWASM_GLUE: &str = r#"_pre = Dict[str, str]()
@@ -341,15 +335,6 @@ _i = Wasm3(Dict[str, Dict[str, Wasm3Rt.Extern]](), ["wasm3", "/apps/cowsay.wasm"
 try:
     _i.exports["_start"].fn.invoke(List[Wasm3Rt.Val]())
 except Wasm3Rt.Exit:
-    pass
-"#;
-
-const CODON_CRUBY_GLUE: &str = r#"_pre = Dict[str, str]()
-_pre["/usr"] = "{cache}/ruby-lib/usr"
-_i = Cruby(Dict[str, Dict[str, CrubyRt.Extern]](), ["ruby", "-e", "puts \"hello from cruby #{6*7}\""], Dict[str, str](), _pre)
-try:
-    _i.exports["_start"].fn.invoke(List[CrubyRt.Val]())
-except CrubyRt.Exit:
     pass
 "#;
 
@@ -593,75 +578,6 @@ _c("free", [_v(_r)])
 print("TS-OK")
 "#;
 
-/// `zeroperl` Perl-5.42 `eval`: instantiate the reactor with a `/dev/null` preopen.
-/// It also gets a zero-returning `env.call_host_function` import stub.
-/// Then run `_initialize` -> `zeroperl_init` -> `malloc` + copy a Perl program into guest memory.
-/// Then run `zeroperl_eval` -> `zeroperl_flush`.
-/// The Perl source's backslashes belong to Perl.
-/// So they are escaped once for the Codon string literal.
-const CODON_ZEROPERL_EVAL: &str = r#"
-class _HostFn(ZeroperlRt.Fn):
-    def __init__(self):
-        pass
-    def invoke(self, a: List[ZeroperlRt.Val]) -> List[ZeroperlRt.Val]:
-        return [ZeroperlRt.Val.of_i32(UInt[32](0))]
-
-_env = Dict[str, ZeroperlRt.Extern]()
-_env["call_host_function"] = ZeroperlRt.Extern.of_fn(_HostFn(), "i32,i32,i32->i32")
-_imp = Dict[str, Dict[str, ZeroperlRt.Extern]]()
-_imp["env"] = _env
-_pre = Dict[str, str]()
-_pre["/dev/null"] = "/dev/null"
-_i = Zeroperl(_imp, List[str](), Dict[str, str](), _pre)
-_i.exports["_initialize"].fn.invoke(List[ZeroperlRt.Val]())
-_rc = int(_i.exports["zeroperl_init"].fn.invoke(List[ZeroperlRt.Val]())[0].i32())
-assert _rc == 0, "zeroperl_init rc=" + str(_rc)
-
-def _v(x: int) -> ZeroperlRt.Val:
-    return ZeroperlRt.Val.of_i32(UInt[32](x))
-
-_prog = "my $s = \"hello world 42\";\nif ($s =~ /(\\w+)\\s+(\\w+)\\s+(\\d+)/) {\n  printf(\"m=%s|%s|%d sum=%d\\n\", $1, $2, $3, $3 + 8);\n}\n"
-_ptr = int(_i.exports["malloc"].fn.invoke([_v(len(_prog) + 1)])[0].i32())
-str.memcpy(_i.m.data + _ptr, Ptr[byte](_prog.c_str().as_byte()), len(_prog))
-_i.m.data[_ptr + len(_prog)] = byte(0)
-_i.exports["zeroperl_eval"].fn.invoke([_v(_ptr), _v(0), _v(0), _v(0)])
-_i.exports["zeroperl_flush"].fn.invoke(List[ZeroperlRt.Val]())
-"#;
-
-/// ExifTool on `zeroperl`: the flattened `exiftool` CLI driver run on the same reactor.
-/// The Python backend's callsite has the full contract.
-/// Only deterministic tags are requested.
-const CODON_EXIFTOOL: &str = r#"
-class _HostFn(ZeroperlRt.Fn):
-    def __init__(self):
-        pass
-    def invoke(self, a: List[ZeroperlRt.Val]) -> List[ZeroperlRt.Val]:
-        return [ZeroperlRt.Val.of_i32(UInt[32](0))]
-
-_env = Dict[str, ZeroperlRt.Extern]()
-_env["call_host_function"] = ZeroperlRt.Extern.of_fn(_HostFn(), "i32,i32,i32->i32")
-_imp = Dict[str, Dict[str, ZeroperlRt.Extern]]()
-_imp["env"] = _env
-_pre = Dict[str, str]()
-_pre["/dev/null"] = "/dev/null"
-_pre["/work"] = "{cache}/exiftool-lib"
-_pre["/img"] = "{scratch}"
-_i = Zeroperl(_imp, List[str](), Dict[str, str](), _pre)
-_i.exports["_initialize"].fn.invoke(List[ZeroperlRt.Val]())
-_rc = int(_i.exports["zeroperl_init"].fn.invoke(List[ZeroperlRt.Val]())[0].i32())
-assert _rc == 0, "zeroperl_init rc=" + str(_rc)
-
-def _v(x: int) -> ZeroperlRt.Val:
-    return ZeroperlRt.Val.of_i32(UInt[32](x))
-
-_drv = "BEGIN { *CORE::GLOBAL::exit = sub (;$) { die \"zeroperl_exit\\n\" }; }\n@ARGV = ('-S', '-Make', '-Model', '-DateTimeOriginal', '/img/exif_fixture.jpg');\n$0 = '/work/exiftool';\ndo '/work/exiftool';\n"
-_ptr = int(_i.exports["malloc"].fn.invoke([_v(len(_drv) + 1)])[0].i32())
-str.memcpy(_i.m.data + _ptr, Ptr[byte](_drv.c_str().as_byte()), len(_drv))
-_i.m.data[_ptr + len(_drv)] = byte(0)
-_i.exports["zeroperl_eval"].fn.invoke([_v(_ptr), _v(0), _v(0), _v(0)])
-_i.exports["zeroperl_flush"].fn.invoke(List[ZeroperlRt.Val]())
-"#;
-
 /// Driver for the shared-table case: instantiate the exporter and the importer linked against it.
 /// Then print `call0` (`call_indirect` through the shared table -> 42).
 const CODON_SHARED_TABLE_GLUE: &str = r#"_a = TableExp(Dict[str, Dict[str, Rt.Extern]](), List[str](), Dict[str, str](), Dict[str, str]())
@@ -881,13 +797,14 @@ dewasm_test_helper::gzip_e2e!(Codon, ultra);
 
 dewasm_test_helper::qjs_file_io_e2e!(Codon, CODON_QJS_FILE_IO_GLUE, ultra);
 dewasm_test_helper::sqlite3_shell_dbfile_e2e!(Codon, CODON_SQLITE3_SHELL_GLUE, ultra);
-// The giant category of the same criterion: these builds are far past the slow category's budget.
-dewasm_test_helper::rg_search_e2e!(Codon, CODON_RG_SEARCH_GLUE, ultra);
-dewasm_test_helper::cruby_hello_e2e!(Codon, CODON_CRUBY_GLUE, ultra);
-// The `ultra` category on every backend that runs it.
-// That is issue #126's memory criterion for the host-compile of a CRuby-class artifact.
-// For Codon the equivalent cost is the giant `codon build`, shared with the `zeroperl` pair below.
-dewasm_test_helper::cruby_packed_hello_e2e!(Codon, ultra);
+// Five app cases are not called: `rg_search`, `cruby_hello`, and `cruby_packed_hello`.
+// The other two are `zeroperl_eval` and `exiftool_extract`.
+// Their apps are the four largest in the cache, 18.3 MB to 46.4 MB of wasm.
+// A full `ultra` run on 2026-12-02 did not finish their `codon build`s.
+// About 10 builds ran at once for over 5 minutes each.
+// Free disk fell by 38 GB in 6 minutes, and the run was stopped by hand.
+// So `ultra` keeps the medium apps, as on Spinel.
+// The convert suite still converts these apps, and Ruby runs the five cases at `slow` in CI.
 dewasm_test_helper::toywasm_cowsay_e2e!(Codon, CODON_TOYWASM_GLUE, ultra);
 dewasm_test_helper::wasm3_cowsay_e2e!(Codon, CODON_WASM3_GLUE, ultra);
 dewasm_test_helper::qjs_repl_pty_e2e!(Codon, ultra);
@@ -897,13 +814,10 @@ dewasm_test_helper::sqlite3_file_c_api_e2e!(Codon, CODON_LIBSQLITE3_FILE, ultra)
 dewasm_test_helper::sqlite3_callback_binding_e2e!(Codon, CODON_SQLITE3_CALLBACK, ultra);
 dewasm_test_helper::pcap_compile_e2e!(Codon, CODON_PCAP_COMPILE, ultra);
 dewasm_test_helper::treesitter_parse_e2e!(Codon, CODON_TREESITTER_PARSE, ultra);
-// The `ultra` category, the Python backend's issue #139 criterion translated.
-// The 25 MB `zeroperl` reactor's generated source is the biggest single `codon build` in the suite.
-// The two cases share that one large module.
-dewasm_test_helper::zeroperl_eval_e2e!(Codon, CODON_ZEROPERL_EVAL, ultra);
-dewasm_test_helper::exiftool_extract_e2e!(Codon, CODON_EXIFTOOL, ultra);
 
 // The `ultra` category: the DOOM build does not fit the slow category's budget.
+// At 4.3 MB, `doom.wasm` is past the medium apps.
+// It stays, since no other test checks the Codon DOOM example.
 // NES stays its one converted-app run.
 dewasm_test_helper::doom_frame_e2e!(Codon, CODON_DOOM_FRAME_GLUE, ultra);
 dewasm_test_helper::nes_frame_e2e!(Codon, CODON_NES_FRAME_GLUE);

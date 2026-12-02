@@ -82,6 +82,8 @@ The `wasmtime_test` suite revalidates it against a live engine.
   Bash was added with its other giants in issue #143.
   Go and Java are excluded for the unpacked CRuby's own reasons.
   That is because the packed module is the same interpreter, strictly larger.
+  *Changed 2026-12-02: Bash and Codon no longer call either CRuby case.*
+  *The reason is the cost of a full `ultra` run; [decision 48](48-slow-test-speeds.md) has the rule.*
 - `setup.sh` gains a required tool: `wasi-vfs`.
   It is a prebuilt CLI or `cargo install wasi-vfs-cli`; `require_tool` fails loudly without it.
   Its version participates in the stamp and the CI cache key, so a new CLI version packs again.

@@ -31,13 +31,13 @@ The entry then records that evidence so the investigation is not repeated.
 | `quickjs-ng` v0.18.0 | fixed version in `setup.sh` | reference-types *encoding only*¹ | ✅ in scope (shipping, **deepened**³) |
 | sqlite3 3.54.1 (three shapes) | fixed version in `setup.sh` | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, **deepened**⁴) |
 | CPython 3.14.10 as a library (`cpython-sdk`) | `wasi-sdk` build in `setup.sh` from the source release at a fixed version | none in the reactor the `pygments.rb` recipe links from it (it carries the features `wasi-sdk` 34 emits by default: bulk memory, sign extension, nontrapping conversions, mutable globals, multi-value, reference-types *encoding only*¹) | ✅ in scope (a build input, not a module: the Rails example's `pygments.rb` reactor¹⁷) |
-| CRuby 3.4 (ruby.wasm 2.10.1) | fixed version in `setup.sh` | none | ✅ in scope (shipping, **executes on every backend**⁵) |
-| CRuby 3.4 packed with `wasi-vfs` | derived in-cache by `setup.sh`¹³ | none (audited 2026-08-04) | ✅ in scope (shipping, **executes on every backend**¹³) |
+| CRuby 3.4 (ruby.wasm 2.10.1) | fixed version in `setup.sh` | none | ✅ in scope (shipping, **executes on every backend but Bash, Codon, and Spinel**⁵) |
+| CRuby 3.4 packed with `wasi-vfs` | derived in-cache by `setup.sh`¹³ | none (audited 2026-08-04) | ✅ in scope (shipping, **executes on every backend but Bash, Codon, and Spinel**¹³) |
 | `mruby` 4.1.0 | `wasi-sdk` build in `setup.sh` from a source release at a fixed version | **exception-handling** (accepted input¹⁴), reference-types *encoding only*¹ | ✅ in scope (shipping, **executes on every backend but Bash**¹⁴) |
 | Pandoc | see below | **`simd`** | ⛔ deferred |
-| `zeroperl` (Perl 5.42) | [`6over3/zeroperl`](https://github.com/6over3/zeroperl) via the `@6over3/zeroperl-ts` `npm` package at a fixed version in `scripts/zeroperl.sh` | none | ✅ in scope (shipping, **executes on every backend**¹²) |
+| `zeroperl` (Perl 5.42) | [`6over3/zeroperl`](https://github.com/6over3/zeroperl) via the `@6over3/zeroperl-ts` `npm` package at a fixed version in `scripts/zeroperl.sh` | none | ✅ in scope (shipping, **executes on every backend but Bash, Codon, and Spinel**¹²) |
 | LightningCSS | see below | unaudited (unverified fork build) | ⛔ deferred |
-| `ripgrep` 16.0.0 | Cargo build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, file access on every backend⁶) |
+| `ripgrep` 16.0.0 | Cargo build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, file access on every backend but Codon and Spinel⁶) |
 | `minigzip` (`zlib` 1.4) | `wasi-sdk` build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, **every backend**⁷) |
 | `libpcap` 1.11.1 (BPF filter compiler) | `wasi-sdk` reactor build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, C-API on every backend⁸) |
 | tree-sitter 0.27.2 + `tree-sitter-json` 0.24.8 | `wasi-sdk` reactor build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, C-API on every backend¹⁰) |
@@ -156,9 +156,10 @@ The wide import lists below include `sock_*`, which no backend implements:
 But none is *called* on the interpreter boot + one-liner path.
 So the implemented set of system calls is enough, as measured by running to success.
 
-Every backend runs the CRuby case; what varies is the speed category.
+Every backend but Bash, Codon, and Spinel runs the CRuby case; what varies is the speed category.
 Where a case sits at `ultra`, the cost is wall time, not a failure to run.
-Those are Go, Java, Bash, and Perl.
+Those are Go, Java, and Perl.
+Bash, Codon, and Spinel keep their `ultra` category to medium apps, so they do not call it.
 The output is correct, so those runs stay out of CI and happen by hand before a release.
 
 Java needed two splitter fixes to run them at all:
@@ -191,7 +192,8 @@ The case asserts the guest `stdout` is byte-identical to the `wasmtime --dir` sn
 Without it the file order varies run-to-run.
 `ripgrep` imports `poll_oneoff`/`path_readlink` but does not call them on this path.
 So no new WASI unit was needed.
-Every backend runs it against the same fixture and snapshot, `slow_test`-feature-conditional.
+Every backend but Codon and Spinel runs it against the same fixture and snapshot.
+The run is `slow_test`-feature-conditional.
 Java is the class-split stress case.
 `rg`'s ~7300 functions and ~4900-entry function table overflow one class's 65535-entry constant pool.
 So its functions are partitioned across five nested `P{k}` classes, each with its own pool.
@@ -330,7 +332,7 @@ The case also confirms the C-API drive survives ExifTool's terminal `exit`.
 That `exit` is replaced by a `die`, so it unwinds into `eval_pv` rather than tripping `proc_exit`.
 It reconverts the cached `zeroperl.wasm`, so it adds no convert-suite row.
 
-Both cases run on all six backends, at speeds from `slow` to `ultra`.
+Both cases run on every backend but Bash, Codon, and Spinel, at speeds from `slow` to `ultra`.
 *Preopen note:* the `/dev/null` preopen is not a directory.
 The Python, Go, Java, and Bash runtimes rejected that.
 Each now only requires a preopen path to *resolve*, as Ruby and Perl already did.
@@ -355,7 +357,7 @@ The case (`CRUBY_PACKED_HELLO`, `cruby_packed_hello_e2e!`) needs **no preopens a
 So it is a plain `AppCase`, a standard library `require "json"` one-liner.
 The one-liner proves the embedded VFS serves the tree.
 The `wasmtime_test` suite ground-truths it with zero `--dir` flags.
-Every backend runs it.
+Every backend but Bash, Codon, and Spinel runs it.
 It is faster than the unpacked case wherever both are measured.
 That is because the standard library loads from guest memory instead of host I/O.
 But the speed categories still vary by backend.

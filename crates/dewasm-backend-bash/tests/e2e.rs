@@ -6,6 +6,9 @@
 //! - named glue string constants;
 //! - per-case macro calls.
 //!
+//! Which macros this file calls is the capability declaration.
+//! A macro left uncalled carries a REASON comment.
+//!
 //! Glue is Bash function calls over the R0.. result globals and the `${prefix}mem` byte array.
 //! That is enough to drive the C-API and multi-module cases as well.
 
@@ -344,26 +347,6 @@ wasm3_invoke '_start'
 exit 0
 "#;
 
-/// CRuby reading its standard library from the cache-preopened tree at `/usr`: Ruby on Bash.
-///
-/// The interpreters need the leading `ulimit`; the smaller file system apps do not.
-/// Each wasm call nests one native Bash call.
-/// An interpreter's boot recurses far enough to exhaust the 8 MB default process stack.
-/// That is a real SIGSEGV, not a trappable wasm stack overflow.
-/// Measured on CPython: without this line the trial died of signal 11 before the boot ended.
-/// The generated *standalone* entrypoint raises the soft stack-size limit for this reason.
-/// A library-mode embedder has to do it itself, and the glue is that embedder.
-/// So it repeats the line, with the same `unlimited`-then-hard-limit fallback.
-/// It also has the same silent degradation if a sandbox refuses both.
-const BASH_CRUBY_GLUE: &str = r#"ulimit -s unlimited 2>/dev/null || ulimit -s "$(ulimit -Hs)" 2>/dev/null || true
-WASI_ARGS=(ruby -e 'puts "hello from cruby #{6*7}"')
-WASI_ENV=()
-WASI_DIRS=('{cache}/ruby-lib/usr::/usr')
-cruby_init || { echo "init failed" >&2; exit 1; }
-cruby_invoke '_start'
-exit 0
-"#;
-
 // ---------------------------------------------------------------------
 // C-API drive glue: the pointer plumbing the other backends write as host-language closures.
 // Here it is in Bash's vocabulary:
@@ -652,81 +635,6 @@ echo 'TS-OK'
 "#
 );
 
-/// `zeroperl` Perl-5.42 `eval` (issue #67).
-/// Instantiate the reactor with a zero-returning `env.call_host_function` import stub.
-/// The stub is only called when the guest registers host callbacks.
-/// This program registers none.
-/// The reactor also gets a `/dev/null` preopen; `zeroperl_init` returns 1 without it.
-/// The Bash runtime accepts a single-file preopen since issue #143.
-/// Then the drive runs these steps:
-///
-/// `_initialize` → `zeroperl_init` → `malloc` + copy a Perl program into guest memory
-/// → `zeroperl_eval` → `zeroperl_flush`.
-/// The guest program is a quoted here-document, so its bytes are identical to the other backends'.
-const BASH_ZEROPERL_EVAL: &str = concat!(
-    r#"WASI_ARGS=(zeroperl)
-WASI_ENV=()
-WASI_DIRS=('/dev/null::/dev/null')
-imp_call_host_function() { R0=0; return 0; }
-declare -A IMPORTS=(['env.call_host_function']=imp_call_host_function)
-"#,
-    bash_capi_prelude!("zeroperl_", "malloc"),
-    r#"
-zeroperl_init || { echo "init failed" >&2; exit 1; }
-capi_call '_initialize'
-capi_call zeroperl_init
-(( R0 == 0 )) || { echo "zeroperl_init rc=$R0" >&2; exit 1; }
-
-PERL_PROG=$(cat <<'GUEST_PROGRAM'
-my $s = "hello world 42";
-if ($s =~ /(\w+)\s+(\w+)\s+(\d+)/) {
-  printf("m=%s|%s|%d sum=%d\n", $1, $2, $3, $3 + 8);
-}
-GUEST_PROGRAM
-)
-capi_cstr "$PERL_PROG"
-capi_call zeroperl_eval "$R0" 0 0 0
-capi_call zeroperl_flush
-"#
-);
-
-/// ExifTool on `zeroperl` (issue #70): the flattened `exiftool` CLI driver.
-/// The driver is `{cache}/exiftool-lib`, preopened at `/work`.
-/// It runs on the same `cache/zeroperl.wasm` reactor.
-/// That reactor's SFS blob embeds the `Image::ExifTool` module tree.
-/// Instantiated like [`BASH_ZEROPERL_EVAL`] plus the staged image at `/img`.
-/// The guest driver snippet has identical bytes to the other backends'.
-/// It overrides `CORE::GLOBAL::exit` to a `die`.
-/// So ExifTool's terminal `exit` unwinds back into `eval_pv` instead of tripping `proc_exit`.
-/// The snippet then sets `@ARGV`/`$0` and `do`es the script.
-/// `zeroperl_flush` then pushes ExifTool's buffered `stdout` out through file descriptor 1.
-const BASH_EXIFTOOL: &str = concat!(
-    r#"WASI_ARGS=(zeroperl)
-WASI_ENV=()
-WASI_DIRS=('/dev/null::/dev/null' '{cache}/exiftool-lib::/work' '{scratch}::/img')
-imp_call_host_function() { R0=0; return 0; }
-declare -A IMPORTS=(['env.call_host_function']=imp_call_host_function)
-"#,
-    bash_capi_prelude!("zeroperl_", "malloc"),
-    r#"
-zeroperl_init || { echo "init failed" >&2; exit 1; }
-capi_call '_initialize'
-capi_call zeroperl_init
-(( R0 == 0 )) || { echo "zeroperl_init rc=$R0" >&2; exit 1; }
-
-PERL_DRIVER=$(cat <<'GUEST_PROGRAM'
-BEGIN { *CORE::GLOBAL::exit = sub (;$) { die "zeroperl_exit\n" }; }
-@ARGV = ('-S', '-Make', '-Model', '-DateTimeOriginal', '/img/exif_fixture.jpg');
-$0 = '/work/exiftool';
-do '/work/exiftool';
-GUEST_PROGRAM
-)
-capi_cstr "$PERL_DRIVER"
-capi_call zeroperl_eval "$R0" 0 0 0
-capi_call zeroperl_flush
-"#
-);
-
 /// DOOM: the frame snapshot, modelled on the Bash frontend (`examples/doom/bash/main.sh`).
 ///
 /// - `imp_*` handlers set `R0`, and `IMPORTS[mod.name]` registers them;
@@ -883,15 +791,13 @@ dewasm_test_helper::rg_search_e2e!(Bash, BASH_RG_SEARCH_GLUE);
 // Each later evaluation is slower than the last.
 // That exceeds the shared per-prompt `PTY_TIMEOUT`, and the case timed out on CI (#22).
 dewasm_test_helper::qjs_repl_pty_e2e!(Bash, ultra);
-// CRuby and the packed CRuby run under Bash too (issue #143).
-// Both are `ultra`: each arithmetic operation costs a Bash function call under the softfloat.
-// The `wasi-vfs`-packed CRuby serves its standard library from guest memory.
-// So it needs no preopens.
-// Both run at `slow` on the other backends, so the apps stay CI-covered.
-dewasm_test_helper::cruby_hello_e2e!(Bash, BASH_CRUBY_GLUE, ultra);
-dewasm_test_helper::cruby_packed_hello_e2e!(Bash, ultra);
+// `cruby_hello` and `cruby_packed_hello` are not called, nor the two `zeroperl` cases below.
+// Their apps are the three largest in the cache, 24.2 MB to 46.4 MB of wasm.
+// A full `ultra` run on 2026-12-02 took 85 minutes for this suite.
+// `exiftool_extract` alone took about 84 minutes of it.
+// So `ultra` keeps the medium apps, as on Spinel.
+// The convert suite still converts these apps, and Ruby runs the four cases at `slow` in CI.
 // `ultra`: interpreting the `cowsay` guest through the converted interpreter is slow.
-// It costs the same order as the language-runtime giants above.
 // An interpreter's dispatch loop is one Bash function call per executed guest instruction.
 // It runs at `slow` on every other backend, so the case itself stays CI-covered.
 dewasm_test_helper::toywasm_cowsay_e2e!(Bash, BASH_TOYWASM_GLUE, ultra);
@@ -921,13 +827,5 @@ dewasm_test_helper::sqlite3_file_c_api_e2e!(Bash, BASH_LIBSQLITE3_FILE);
 dewasm_test_helper::sqlite3_callback_binding_e2e!(Bash, BASH_SQLITE3_CALLBACK);
 dewasm_test_helper::pcap_compile_e2e!(Bash, BASH_PCAP_COMPILE);
 dewasm_test_helper::treesitter_parse_e2e!(Bash, BASH_TREESITTER_PARSE);
-// The two `zeroperl` reactor cases (issue #143) are `ultra` instead.
-// The reactor's module initialization alone dominates the `eval` case's run.
-// That initialization is the SFS blob carrying the whole Perl core into `zeroperl_mem`.
-// ExifTool has no completion evidence at all.
-// A hand-run was cut while still inside `zeroperl_eval`.
-// So its wall time is unknown rather than merely long.
-// Ruby covers it in CI at `slow`.
-dewasm_test_helper::zeroperl_eval_e2e!(Bash, BASH_ZEROPERL_EVAL, ultra);
-dewasm_test_helper::exiftool_extract_e2e!(Bash, BASH_EXIFTOOL, ultra);
+// `zeroperl_eval` and `exiftool_extract` are not called, for the reason at the CRuby cases above.
 dewasm_test_helper::embedded_coexist_e2e!(Bash, BASH_EMBEDDED_COEXIST_GLUE);
