@@ -2096,7 +2096,10 @@ impl<'a> Gen<'a> {
                 }
                 let ra = self.expr(a, bin_operand_context(*op, 0, b, ctx));
                 let rb = match shift_width(*op) {
-                    Some(bits) => self.shift_count(b, bits),
+                    Some(bits) => match self.shift_count(b, bits) {
+                        Some(rb) => rb,
+                        None => return self.unshifted(*op, ra, self.elide(ctx, expr)),
+                    },
                     None => self.expr(b, bin_operand_context(*op, 1, a, ctx)),
                 };
                 self.bin(*op, ra, rb, self.elide(ctx, expr))
@@ -2119,8 +2122,10 @@ impl<'a> Gen<'a> {
     /// A constant folds at conversion time.
     /// A provably in-range count is emitted as its `Masked` rendering alone.
     /// Anything else goes under `& (bits - 1)`.
-    fn shift_count(&self, b: &Expr, bits: u32) -> Rendered {
-        match shift_count_mode(b, bits, FIXNUM_LIMIT) {
+    /// `None` is a constant that reduces to 0, so the shift is rendered by [`Gen::unshifted`].
+    fn shift_count(&self, b: &Expr, bits: u32) -> Option<Rendered> {
+        Some(match shift_count_mode(b, bits, FIXNUM_LIMIT) {
+            ShiftCountMode::Identity => return None,
             ShiftCountMode::Constant(c) => Rendered::atom(c.to_string()),
             ShiftCountMode::InRange => self.expr(b, MaskContext::Masked),
             ShiftCountMode::Masked => infix(
@@ -2129,6 +2134,16 @@ impl<'a> Gen<'a> {
                 Rendered::atom((bits - 1).to_string()),
                 BIT_AND,
             ),
+        })
+    }
+
+    /// The shift `op` of the rendered operand `a` by a count that reduces to 0.
+    /// See [`ShiftCountMode::Identity`].
+    fn unshifted(&self, op: BinOp, a: Rendered, elide_mask: bool) -> Rendered {
+        match op {
+            BinOp::I32Shl => mask32_unless(elide_mask, a),
+            BinOp::I64Shl => self.m64_unless(elide_mask, a),
+            _ => a,
         }
     }
 
@@ -3006,11 +3021,10 @@ mod masks {
             &i32_expr("(i32.shl (local.get 0) (i32.const 2))"),
             "l0 = l0 << 2 & 0xffffffff",
         );
-        // The width reduces to 0; the shift stays.
-        // The unmoved value makes the result mask the identity, so it drops too.
+        // The width reduces to 0, and a shift by 0 is its operand.
         assert_line(
-            &i32_expr("(i32.shl (local.get 0) (i32.const 32))"),
-            "l0 = l0 << 0",
+            &i32_expr("(i32.shl (local.get 1) (i32.const 32))"),
+            "l0 = l1",
         );
         // A variable count keeps the reduction.
         assert_line(
@@ -3021,6 +3035,32 @@ mod masks {
         assert_line(
             &i64_expr("(i64.shl (local.get 0) (i64.and (local.get 1) (i64.const 63)))"),
             "l0 = m64(l0 << (l1 & 63))",
+        );
+    }
+
+    #[test]
+    fn shift_by_zero_is_its_operand() {
+        // The operand of `shl` renders modular, so the site's result mask stays where needed.
+        assert_line(
+            &i32_expr("(i32.shl (i32.add (local.get 0) (local.get 1)) (i32.const 0))"),
+            "l0 = l0 + l1 & 0xffffffff",
+        );
+        // The masked operand of a signed shift is the result, with no signed view.
+        assert_line(
+            &i32_expr("(i32.shr_s (local.get 1) (i32.const 32))"),
+            "l0 = l1",
+        );
+        assert_line(
+            &i64_expr("(i64.shr_u (local.get 1) (i64.const 64))"),
+            "l0 = l1",
+        );
+        // An equality compares the operand against the unsigned constant, not against -1.
+        assert_line(
+            &body(
+                "(module (func (export \"f\") (param i32) (result i32) \
+                 (i32.eq (i32.shr_s (local.get 0) (i32.const 0)) (i32.const -1))))",
+            ),
+            "return l0 == 4294967295 ? 1 : 0",
         );
     }
 

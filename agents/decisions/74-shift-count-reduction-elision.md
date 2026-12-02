@@ -3,8 +3,11 @@
 Status: **Accepted, 2026-08-15.**
 Landed as `shift_count_mode` in `crates/dewasm-backend/src/masking.rs`.
 The Ruby and Python backends use it (`fn shift_count` in each backend's `lib.rs`).
+The Spinel backend uses it through the Ruby emitter.
 Perl and Bash still emit the reduction at every shift site.
 Each can adopt `shift_count_mode` the same way.
+A count that folds to 0 removes the shift since 2026-12-02 (issue #249).
+That was a rejected alternative until then; the reasons it now holds are below.
 
 ## Context
 
@@ -30,7 +33,7 @@ So the decision 71 rule (elide under a modular consumer) does not apply.
 `shift_count_mode` implements the exact-value rule with three outcomes:
 
 - **Constant count**: fold at conversion time and emit the reduced value with no reduction (`x << 2`).
-  The width itself folds to 0 and still shifts, `x << 0`.
+  A count that folds to 0 emits no shift at all: the site is its operand (`ShiftCountMode::Identity`).
 - **Provably in-range count**: the interval bound proves the count's rendering sits in `0..width`.
   Then emit it with no reduction; this removes the doubled reduction above.
 - **Anything else**: emit the reduction as before.
@@ -43,6 +46,16 @@ So the count renders in the `Masked` context, and the in-range interval is judge
 This is the soundness point.
 Consider an interval judged on the `Modular` rendering.
 It would accept a count expression whose unmasked value is negative.
+
+**A shift by 0 keeps the operand context its shift gives it.**
+The rendered value is then the one `x << 0` had, so the analysis needs no change for it.
+That holds for `shl` and `shr_u`: `shl` keeps its result mask decision, and `shr_u` has none.
+`shr_s` is the one exception.
+Its operand renders in the `Masked` context, and that operand's signed view is congruent to it.
+So the site emits that operand with no signed view and no result mask.
+The interval analysis bounds the site as that operand, never as its signed view.
+A signed-view interval would admit negative values the emitted operand never takes.
+An equality rewrite against `0xffffffff` would then pick the candidate -1.
 
 `rotl`/`rotr` are unaffected: their runtime helpers reduce the count internally.
 So no per-site reduction exists to fold.
@@ -59,10 +72,14 @@ So no per-site reduction exists to fold.
   Unsound: a count like `l1 - 1` renders unmasked under decision 71 and can be negative.
   The target's shift operator observes that.
   The `Masked`-context switch is what makes the elision exact.
-- **Elide a count-0 shift entirely (`x` instead of `x << 0`).**
-  A separate identity rewrite with its own operand-context questions.
-  Its case is one `wasm-opt` already removes from optimized modules.
-  It is not worth coupling to this change.
+- **Keep the count-0 shift (`x << 0`), the state from 2026-08-15 to 2026-12-02.**
+  At first the identity was left out, since its operand context was an open question.
+  The rule above answers that question with one change to the interval analysis.
+  So the operator, and for `shr_s` the signed view and the mask, are pure overhead.
+- **Rewrite a count-0 shift to its operand in the IR, before the analysis.**
+  The operand would then render in its consumer's context, and every backend would get the fold.
+  But each backend would have to adopt a new pass for a case `wasm-opt` already removes.
+  The fold belongs where constant counts already fold, so only the backends using that path get it.
 
 ## Consequences
 
@@ -87,6 +104,9 @@ So no per-site reduction exists to fold.
 - Tests of the generated code's shape check all three outcomes and the boundary fold.
   They are `shift_count_reductions_fold_and_elide` in each backend's `mod masks`.
   They also include `shift_count_*` unit tests in `masking.rs`.
+- The count-0 identity changes no line of the Ruby or Python output of the cached apps.
+  It is checked by `shift_by_zero_is_its_operand` in each backend's `mod masks`.
+  It is also checked by `signed_shift_by_zero_is_bound_as_its_masked_operand` in `masking.rs`.
 - The consumption table in `bin_operand_context` still calls a shift count modular.
   Backends that render counts through `shift_count_mode` consult it instead.
   A backend that adopts elision without the `Masked`-context switch reintroduces the unsoundness above.
