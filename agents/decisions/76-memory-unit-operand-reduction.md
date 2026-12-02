@@ -8,6 +8,8 @@ The emitters render both operand positions in modular context.
 Bash inlines its memory operations (decision 52), and Go and Java compile the operands natively.
 Perl still masks at every site.
 Each can adopt the same contract with its own measurement.
+The `copy` and `fill` units took the same contract on 2026-12-02 (issue #247).
+Spinel runs the Ruby units (decision 106), so the contract holds there too.
 
 ## Context
 
@@ -42,7 +44,7 @@ The deciding criterion is the one from decision 75.
 An operation repeated at tens of thousands of call sites is resident in the artifact's ISeq.
 It moves into the shared unit, even when the unit then pays it once per call.
 
-Concretely, in [`runtime/ruby/units/memory/`](../../runtime/ruby/units/memory/) and [`runtime/python/units/memory/`](../../runtime/python/units/memory/):
+Concretely, in the [Ruby](../../crates/dewasm-backend-ruby/units/memory/) and [Python](../../crates/dewasm-backend-python/units/memory/) memory units:
 
 - Every unit reduces the address first.
   The one-argument form does `a &= M32`; the `o` form (decision 75) does `a = (a & M32) + off`.
@@ -67,7 +69,14 @@ Concretely, in [`runtime/ruby/units/memory/`](../../runtime/ruby/units/memory/) 
   It rides as base plus offset through the `o` form.
   So the unit's exact addition reaches the bounds check.
 
-The bulk and host-facing units (`copy`, `fill`, `init`, `grow`, `read_string`) keep the strict contract.
+The `copy` and `fill` units take the same contract for every operand.
+Wasm reduces each `memory.copy` and `memory.fill` operand modulo 2^32, then checks the bounds.
+So the unit reduces `dst`, `src`, and `len` before its bounds check, as a load reduces its address.
+`fill` already read only the low byte of its value, so that operand needs no new reduction.
+The emitters render all of these operands in `Modular` context.
+The per-function dataflow (decision 73) counts a read there as modular, as it counts a store's.
+
+`init`, `grow`, and `read_string` keep the strict contract.
 Their call sites still render in masked context, so they never receive an unreduced operand.
 They pay no reduction.
 Comparisons, call arguments, returns, and every other observation point are unchanged.
@@ -100,12 +109,35 @@ Times are user CPU medians of 3 alternating runs.
   Unsound: `memory_trap.wast`'s wrapped store must succeed.
   An unreduced negative or overflowing address would instead reach the bounds check exact and trap.
   A negative one would instead read the wrong slice in Python.
+- **Reduce the `init` operands too.**
+  The converted `merman` has 342 `init` calls and no mask inside any of them.
+  So the reduction would cost every call and remove nothing.
 
 ## Consequences
 
-- Positive: every memory operand position is now a modular consumer.
+- Positive: every load, store, `copy`, and `fill` operand is now a modular consumer.
   So decision 71's elision applies there with no new analysis.
   The table above lands as source, ISeq, and mask-count reductions.
+- Positive: the `copy` and `fill` step removes their call-site masks on `merman`.
+  The artifact is `--target ruby --mode library --no-default-wasi`, measured before and after.
+
+  | Measure | Before | After |
+  | --- | --- | --- |
+  | `& 0xffffffff` inside `copy` calls (18,768 calls) | 20,145 | 65 |
+  | `& 0xffffffff` inside `fill` calls (135 calls) | 60 | 0 |
+  | `& 0xffffffff` in the file | 230,739 | 209,761 |
+  | Source bytes | 48,787,838 | 48,515,201 |
+  | ISeq instructions | 8,283,460 | 8,241,524 |
+  | ISeq `memsize` (bytes) | 289,938,696 | 288,250,952 |
+  | Render workload, plain (s CPU) | 12.85 | 12.70 |
+  | Render workload, `--yjit` (s CPU) | 22.62 | 21.77 |
+
+  The workload renders three diagrams 10 times, after one render to warm up.
+  Times are medians of 3 alternating runs on Ruby 4.0.10 `arm64-darwin`.
+  The plain runs spread over 0.7 s, so that row shows no change.
+  The 838 masks beyond the `copy` and `fill` ones are the dataflow's: more variables qualify.
+  The 65 left sit in `select` arms and in products the bound guard keeps.
+  The Python artifact loses the same 20,140 call-site masks, and keeps the rest.
 - Negative: each unit call pays one reduction even when the operand is already reduced.
   On the sqlite3-shell workload that is +6.7% plain-interpreter and +1.3% `--yjit` user time.
   It is accepted under the criterion above, the same trade as decision 75.
@@ -113,3 +145,6 @@ Times are user CPU medians of 3 alternating runs.
   It currently removes qualification from a variable read at a store's value or address position.
   Under this contract those reads are modular, so adopting it there lets more variables qualify.
   Perl keeps call-site masks until it adopts the same contract with its own measurement.
+- Carry-over: `copy` could also take a site's additions, as the `o` and `a` units do (issue #247).
+  It takes two addresses, so a name must say which one is split, and decision 79 has no rule for that.
+  That step waits for its own measurement.

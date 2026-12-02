@@ -1,4 +1,6 @@
 def fill(self, dst, val, length):
+    dst &= 0xFFFFFFFF
+    length &= 0xFFFFFFFF
     self.check(dst, length)
     if length == 0:
         return

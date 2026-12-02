@@ -243,7 +243,8 @@ impl Bound {
 /// A modular read is one of these:
 ///
 /// - an operand position the consumption table clears;
-/// - a memory unit's address or stored-value operand (the unit reduces it itself);
+/// - an operand a memory unit reduces itself (a load or store address, a stored value);
+/// - a `memory.copy` or `memory.fill` operand, which its unit reduces the same way;
 /// - a copy into another qualifying variable.
 ///
 /// Some positions do not qualify: a comparison, a division, a signed or unsigned view.
@@ -638,7 +639,8 @@ enum Site<'a> {
     /// `expr` is a statement root whose exact value is observed.
     /// Reads inside it follow the consumption table from `Masked` down.
     Observe(&'a Expr),
-    /// `expr` is a statement root a memory unit consumes (a store's address or value).
+    /// `expr` is a statement root a memory unit consumes.
+    /// It is a store's address or value, or a `memory.copy` or `memory.fill` operand.
     /// The unit reduces its operand itself.
     /// So reads inside it follow the consumption table from `Modular` down.
     ModularRoot(&'a Expr),
@@ -731,17 +733,21 @@ fn sites<'a>(stmt: &'a Stmt, f: &mut impl FnMut(Site<'a>)) {
             f(Site::Observe(delta));
             f(Site::External(*dst));
         }
-        Stmt::MemoryCopy { dst, src, len }
-        | Stmt::MemoryInit { dst, src, len, .. }
+        Stmt::MemoryCopy { dst, src, len } => {
+            f(Site::ModularRoot(dst));
+            f(Site::ModularRoot(src));
+            f(Site::ModularRoot(len));
+        }
+        Stmt::MemoryFill { dst, val, len } => {
+            f(Site::ModularRoot(dst));
+            f(Site::ModularRoot(val));
+            f(Site::ModularRoot(len));
+        }
+        Stmt::MemoryInit { dst, src, len, .. }
         | Stmt::TableInit { dst, src, len, .. }
         | Stmt::TableCopy { dst, src, len, .. } => {
             f(Site::Observe(dst));
             f(Site::Observe(src));
-            f(Site::Observe(len));
-        }
-        Stmt::MemoryFill { dst, val, len } => {
-            f(Site::Observe(dst));
-            f(Site::Observe(val));
             f(Site::Observe(len));
         }
         Stmt::TryTable { catches, .. } => {
@@ -1561,6 +1567,48 @@ mod dataflow {
         );
         let el = Elision::analyze(&[ValType::I32], &f, LIMIT);
         assert!(el.unmasked_local(1));
+    }
+
+    /// One function that sets l1 to `l0 + 5` and then hands l1 to `consumer`.
+    fn bulk_read(consumer: Stmt) -> Func {
+        func(
+            vec![ValType::I32],
+            vec![],
+            vec![
+                Stmt::LocalSet {
+                    idx: 1,
+                    expr: bin(BinOp::I32Add, local(0), c32(5)),
+                },
+                consumer,
+            ],
+        )
+    }
+
+    #[test]
+    fn a_copy_or_fill_operand_read_counts_as_modular() {
+        let copy = bulk_read(Stmt::MemoryCopy {
+            dst: local(1),
+            src: local(1),
+            len: local(1),
+        });
+        assert!(Elision::analyze(&[ValType::I32], &copy, LIMIT).unmasked_local(1));
+        let fill = bulk_read(Stmt::MemoryFill {
+            dst: local(1),
+            val: local(1),
+            len: local(1),
+        });
+        assert!(Elision::analyze(&[ValType::I32], &fill, LIMIT).unmasked_local(1));
+    }
+
+    #[test]
+    fn a_memory_init_operand_read_observes_the_exact_value() {
+        let init = bulk_read(Stmt::MemoryInit {
+            seg: 0,
+            dst: local(1),
+            src: local(1),
+            len: local(1),
+        });
+        assert!(!Elision::analyze(&[ValType::I32], &init, LIMIT).unmasked_local(1));
     }
 
     #[test]

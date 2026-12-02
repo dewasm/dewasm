@@ -1042,6 +1042,7 @@ dewasm_test_helper::standalone_env_e2e!(Go);
 // So 5000 guest frames need no special handling at the entrypoint.
 dewasm_test_helper::deep_recursion_e2e!(Go);
 dewasm_test_helper::folded_temp_reuse_e2e!(Go);
+dewasm_test_helper::memory_operand_wrap_e2e!(Go);
 
 dewasm_test_helper::cowsay_args_e2e!(Go);
 dewasm_test_helper::cowsay_stdin_e2e!(Go);

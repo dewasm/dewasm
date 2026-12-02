@@ -1731,18 +1731,18 @@ impl<'a> Gen<'a> {
                 self.use_unit("memory/copy");
                 w.line(format!(
                     "@m.copy({}, {}, {})",
-                    self.expr_text(dst),
-                    self.expr_text(src),
-                    self.expr_text(len)
+                    self.modular(dst).free(),
+                    self.modular(src).free(),
+                    self.modular(len).free()
                 ));
             }
             Stmt::MemoryFill { dst, val, len } => {
                 self.use_unit("memory/fill");
                 w.line(format!(
                     "@m.fill({}, {}, {})",
-                    self.expr_text(dst),
-                    self.expr_text(val),
-                    self.expr_text(len)
+                    self.modular(dst).free(),
+                    self.modular(val).free(),
+                    self.modular(len).free()
                 ));
             }
             Stmt::MemoryInit { seg, dst, src, len } => {
@@ -2029,7 +2029,7 @@ impl<'a> Gen<'a> {
     }
 
     /// An expression a memory unit consumes.
-    /// The unit reduces its address and stored-value arguments itself.
+    /// A load, store, `copy`, or `fill` unit reduces its integer arguments itself.
     /// So a congruent value is enough, and the site's own mask may go.
     fn modular(&self, expr: &Expr) -> Rendered {
         self.expr(expr, MaskContext::Modular)
@@ -3286,6 +3286,7 @@ mod memory_offsets {
 /// Codegen-shape checks for the memory unit contract.
 /// The unit reduces its address and stored-value arguments modulo the width itself.
 /// So both render in `Modular` context and carry no call-site mask.
+/// The `copy` and `fill` units reduce every operand the same way, and `init` reduces none.
 #[cfg(test)]
 mod memory_operand_reduction {
     use super::*;
@@ -3355,6 +3356,35 @@ mod memory_operand_reduction {
         assert_line(
             &mem_stmt("(local.set 1 (i32.load offset=4294967295 (i32.const 1)))"),
             "l1 = @m.iwlo(1, 4294967295)",
+        );
+    }
+
+    #[test]
+    fn copy_and_fill_operands_render_bare() {
+        assert_line(
+            &mem_stmt(
+                "(memory.copy (i32.add (local.get 0) (i32.const 4)) \
+                 (i32.add (local.get 1) (i32.const 8)) (i32.sub (local.get 1) (local.get 0)))",
+            ),
+            "@m.copy(l0 + 4, l1 + 8, l1 - l0)",
+        );
+        assert_line(
+            &mem_stmt(
+                "(memory.fill (i32.add (local.get 0) (i32.const 4)) \
+                 (i32.add (local.get 1) (i32.const 1)) (i32.sub (local.get 1) (local.get 0)))",
+            ),
+            "@m.fill(l0 + 4, l1 + 1, l1 - l0)",
+        );
+    }
+
+    #[test]
+    fn init_operands_keep_their_masks() {
+        assert_line(
+            &body(
+                "(module (memory 1) (data \"abc\") (func (export \"f\") (param i32 i32) \
+                 (memory.init 0 (i32.add (local.get 0) (i32.const 4)) (local.get 1) (local.get 1))))",
+            ),
+            "@m.init(l0 + 4 & 0xffffffff, @data0, l1, l1)",
         );
     }
 }
