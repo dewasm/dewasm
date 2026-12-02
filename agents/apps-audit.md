@@ -31,14 +31,14 @@ The entry then records that evidence so the investigation is not repeated.
 | `quickjs-ng` v0.18.0 | fixed version in `setup.sh` | reference-types *encoding only*¹ | ✅ in scope (shipping, **deepened**³) |
 | sqlite3 3.53.3 (three shapes) | fixed version in `setup.sh` | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, **deepened**⁴) |
 | CPython 3.14.9 | fixed version in `setup.sh` | none | ✅ in scope (shipping, **executes on every backend**⁵) |
-| CPython 3.14.9 as a library (`cpython-sdk`) | `wasi-sdk` build in `setup.sh` from the source release at a fixed version | none in the reactor the `pygments.rb` recipe links from it (it carries the features `wasi-sdk` 34 emits by default: bulk memory, sign extension, nontrapping conversions, mutable globals, multi-value, reference-types *encoding only*¹) | ✅ in scope (a build input, not a module: the Rails example's `pygments.rb` reactor¹⁷) |
+| CPython 3.14.10 as a library (`cpython-sdk`) | `wasi-sdk` build in `setup.sh` from the source release at a fixed version | none in the reactor the `pygments.rb` recipe links from it (it carries the features `wasi-sdk` 34 emits by default: bulk memory, sign extension, nontrapping conversions, mutable globals, multi-value, reference-types *encoding only*¹) | ✅ in scope (a build input, not a module: the Rails example's `pygments.rb` reactor¹⁷) |
 | CRuby 3.4 (ruby.wasm 2.10.1) | fixed version in `setup.sh` | none | ✅ in scope (shipping, **executes on every backend**⁵) |
 | CRuby 3.4 packed with `wasi-vfs` | derived in-cache by `setup.sh`¹³ | none (audited 2026-08-04) | ✅ in scope (shipping, **executes on every backend**¹³) |
 | `mruby` 3.4.0 | `wasi-sdk` build in `setup.sh` from a source release at a fixed version | **exception-handling** (accepted input¹⁴), reference-types *encoding only*¹ | ✅ in scope (shipping, **executes on every backend but Bash**¹⁴) |
 | Pandoc | see below | **`simd`** | ⛔ deferred |
 | `zeroperl` (Perl 5.42) | [`6over3/zeroperl`](https://github.com/6over3/zeroperl) via the `@6over3/zeroperl-ts` `npm` package at a fixed version in `scripts/zeroperl.sh` | none | ✅ in scope (shipping, **executes on every backend**¹²) |
 | LightningCSS | see below | unaudited (unverified fork build) | ⛔ deferred |
-| `ripgrep` 15.2.0 | Cargo build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, file access on every backend⁶) |
+| `ripgrep` 16.0.0 | Cargo build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, file access on every backend⁶) |
 | `minigzip` (`zlib` 1.4) | `wasi-sdk` build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, **every backend**⁷) |
 | `libpcap` 1.11.0 (BPF filter compiler) | `wasi-sdk` reactor build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, C-API on every backend⁸) |
 | tree-sitter 0.27.2 + `tree-sitter-json` 0.24.8 | `wasi-sdk` reactor build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, C-API on every backend¹⁰) |
@@ -177,7 +177,7 @@ So CPython's boot otherwise exhausts the 8 MB process stack and dies of SIGSEGV.
 The generated standalone entry point raises it already; a library-mode embedder has to do it itself.
 
 ⁶ **`ripgrep`.**
-`ripgrep` built from the source release of version 15.2.0.
+`ripgrep` built from the source release of version 16.0.0.
 The build uses `cargo build --release --target wasm32-wasip1`.
 It uses default features, which already exclude pcre2.
 So it needs no changes.
@@ -444,7 +444,7 @@ It competes with the wasm interpreters hand-written in the target languages (`wa
 The speed benchmark suite measures that comparison.
 
 ¹⁷ **CPython as a library (`cpython-sdk`, audited 2026-10-23).**
-CPython 3.14.9 built from its source release with `wasi-sdk`, by its own `Tools/wasm/wasi`.
+CPython 3.14.10 built from its source release with `wasi-sdk`, by its own `Tools/wasm/wasi`.
 The cache holds `libpython3.14.a` and the static libraries of its built-in modules.
 It also holds the headers, this build's `pyconfig.h`, and the standard library without its tests.
 It is a build input: no e2e case converts it, and nothing runs it as is.
