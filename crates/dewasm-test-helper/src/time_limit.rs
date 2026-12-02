@@ -16,8 +16,8 @@ pub const BUILD_TIMEOUT_VAR: &str = "DEWASM_BUILD_TIMEOUT";
 const TEST_BUILD_LIMIT: Duration = Duration::from_secs(600);
 
 /// The build limit of a test run with the `ultra` category.
-/// Its largest programs take tens of minutes each to build.
-const ULTRA_TEST_BUILD_LIMIT: Duration = Duration::from_secs(3600);
+/// Its largest build, Go's packed CRuby case, takes about ten minutes alone.
+const ULTRA_TEST_BUILD_LIMIT: Duration = Duration::from_secs(1800);
 
 /// The limit of one compiler build: `$DEWASM_BUILD_TIMEOUT`, or `default`.
 pub fn build_timeout(default: Duration) -> Result<Duration> {
