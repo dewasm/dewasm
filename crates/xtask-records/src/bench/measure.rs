@@ -10,11 +10,10 @@
 
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
+use dewasm_test_helper::{build_timeout_message, output_within, Watchdog};
 
 use crate::bench::runner::Launch;
 
@@ -155,24 +154,10 @@ pub fn run_once(
 /// At the limit the compiler is killed with every process below it.
 /// So a child the compiler started, such as a linker, ends with it.
 pub fn run_build(what: &str, command: &mut Command, limit: Duration) -> Result<()> {
-    let child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("spawn {what}"))?;
-    let watchdog = Watchdog::arm(child.id(), limit);
-    let out = child
-        .wait_with_output()
-        .with_context(|| format!("wait for {what}"))?;
-    if watchdog.disarm() {
-        return Err(
-            anyhow::Error::new(TimeLimit::Build { limit }).context(format!(
-                "{what} timed out after {} s; $DEWASM_BUILD_TIMEOUT sets the limit",
-                limit.as_secs()
-            )),
-        );
-    }
+    let Some(out) = output_within(command, limit).with_context(|| format!("spawn {what}"))? else {
+        return Err(anyhow::Error::new(TimeLimit::Build { limit })
+            .context(build_timeout_message(what, limit)));
+    };
     if !out.status.success() {
         bail!(
             "{what} failed:\n{}{}",
@@ -181,84 +166,6 @@ pub fn run_build(what: &str, command: &mut Command, limit: Duration) -> Result<(
         );
     }
     Ok(())
-}
-
-/// A thread that kills the process tree under `root` once `limit` has passed.
-/// [`Watchdog::disarm`] stops it before that.
-struct Watchdog {
-    done: Arc<AtomicBool>,
-    killed: Arc<AtomicBool>,
-    thread: std::thread::JoinHandle<()>,
-}
-
-impl Watchdog {
-    fn arm(root: u32, limit: Duration) -> Self {
-        let done = Arc::new(AtomicBool::new(false));
-        let killed = Arc::new(AtomicBool::new(false));
-        let thread = {
-            let (done, killed) = (Arc::clone(&done), Arc::clone(&killed));
-            std::thread::spawn(move || {
-                let deadline = Instant::now() + limit;
-                loop {
-                    if done.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    let now = Instant::now();
-                    if now >= deadline {
-                        killed.store(true, Ordering::Relaxed);
-                        kill_tree(root);
-                        return;
-                    }
-                    std::thread::park_timeout(deadline - now);
-                }
-            })
-        };
-        Watchdog {
-            done,
-            killed,
-            thread,
-        }
-    }
-
-    /// Stop the watch; `true` when the tree was killed at the limit.
-    fn disarm(self) -> bool {
-        self.done.store(true, Ordering::Relaxed);
-        self.thread.thread().unpark();
-        let _ = self.thread.join();
-        self.killed.load(Ordering::Relaxed)
-    }
-}
-
-/// `kill -9` the process `root` and every process below it.
-///
-/// Killing `root` alone is not enough: a child it started keeps the output pipes open.
-/// The reader then waits for that child, however long it runs.
-/// Each process is stopped before its children are listed, so it cannot start one more unseen.
-/// The processes stay in the caller's process group, so an interrupt at the terminal reaches them.
-fn kill_tree(root: u32) {
-    let signal = |name: &str, pids: &[u32]| {
-        let pids = pids.iter().map(u32::to_string);
-        let _ = Command::new("kill").arg(name).args(pids).output();
-    };
-    let mut tree = vec![root];
-    let mut next = 0;
-    while next < tree.len() {
-        let parent = tree[next];
-        next += 1;
-        signal("-STOP", &[parent]);
-        if let Ok(out) = Command::new("pgrep")
-            .args(["-P", &parent.to_string()])
-            .output()
-        {
-            let children = String::from_utf8_lossy(&out.stdout);
-            tree.extend(
-                children
-                    .lines()
-                    .filter_map(|line| line.trim().parse::<u32>().ok()),
-            );
-        }
-    }
-    signal("-KILL", &tree);
 }
 
 /// App sampling: one sample is the mean of `k` back-to-back executions.
@@ -455,29 +362,6 @@ mod tests {
         let outcome = run_once(&launch, &[], b"", Duration::ZERO).unwrap();
         let err = outcome.require_success("the timed run").unwrap_err();
         assert_eq!(err.downcast_ref::<TimeLimit>(), Some(&TimeLimit::Run));
-    }
-
-    #[test]
-    fn killing_a_tree_ends_the_children_the_root_started() {
-        // The shell prints a line once its child exists, and then waits for that child.
-        let mut child = shell("sleep 60 & echo started; wait")
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
-        let mut line = String::new();
-        std::io::BufRead::read_line(&mut stdout, &mut line).unwrap();
-        assert_eq!(line, "started\n");
-
-        let killed_at = Instant::now();
-        kill_tree(child.id());
-
-        // The pipe reaches its end only when every process that held it is gone.
-        // A child left alive would hold it for the rest of its 60 s.
-        let mut rest = String::new();
-        stdout.read_to_string(&mut rest).unwrap();
-        child.wait().unwrap();
-        assert!(killed_at.elapsed() < Duration::from_secs(30));
     }
 
     #[test]

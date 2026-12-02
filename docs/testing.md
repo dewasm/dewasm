@@ -73,6 +73,21 @@ There are some features for testing:
 | `ultra_slow_test` | Implies `slow_test`; the cases CI cannot afford by wall time or memory, run in local pre-release verification. |
 | `wasmtime_test` | The snapshot freshness checks, which need the `xtask` binary built; see below. |
 
+## Build time limit
+
+The Codon and Spinel suites compile each program before they run it.
+A compiler still running at the time limit is killed with its child processes, and the test fails.
+The message names the command, the limit, and the variable that sets it.
+Nothing of the killed build stays in the build cache, so the next run builds the program again.
+
+| Run | Limit of one build |
+| --- | --- |
+| without `ultra_slow_test` | 600 s |
+| with `ultra_slow_test` | 3600 s |
+
+`$DEWASM_BUILD_TIMEOUT` sets the limit in seconds for every run.
+`cargo xtask record-speed` reads the same variable for its builds.
+
 ## Snapshots
 
 Checked-in snapshots are code-derived, never hand-written.

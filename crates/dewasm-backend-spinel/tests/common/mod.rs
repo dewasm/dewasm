@@ -13,8 +13,6 @@ use std::process::{Command, Output};
 
 use dewasm_backend_spinel::{find_spinel, SPINEL_FLAGS};
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// The build flags of every suite, beside the backend's own [`SPINEL_FLAGS`].
 ///
 /// `-O 0`: a build takes a third of the time `-O 2` needs.
@@ -25,6 +23,7 @@ const TEST_FLAGS: &[&str] = &["-O", "0", "--no-bigint"];
 /// Compile `source` to a cached binary and return its path.
 /// `Err(Output)` carries the `spinel` failure, so a piped run reports it through its status.
 /// A missing `spinel` is a loud failure.
+/// So is a build still running at [`dewasm_test_helper::test_build_limit`].
 /// The cache key holds the flags too, so a binary built with other flags is never served.
 pub fn build_spinel(source: &str) -> Result<PathBuf, Output> {
     let spinel =
@@ -36,38 +35,24 @@ pub fn build_spinel(source: &str) -> Result<PathBuf, Output> {
     SPINEL_FLAGS.hash(&mut hasher);
     let hash = hasher.finish();
 
-    let cache = cache_dir(&spinel);
-    let bin = cache.join(format!("prog-{hash:016x}"));
-    if bin.exists() {
-        return Ok(bin);
-    }
-
-    // The source and the binary get names no other attempt has.
-    // Two threads with the same hash may build at the same time.
-    // Only the final rename onto the cache key is shared, and that is atomic.
-    let unique = format!(
-        "{hash:016x}.{}.{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    );
-    let tmp_bin = cache.join(format!("prog-{unique}"));
-    let src = cache.join(format!("src-{unique}.rb"));
-    std::fs::write(&src, source).unwrap();
-    let build = Command::new(&spinel)
-        .args(TEST_FLAGS)
-        .args(SPINEL_FLAGS)
-        .arg(&src)
-        .arg("-o")
-        .arg(&tmp_bin)
-        .output()
-        .expect("spawn spinel");
-    // A failed build leaves its source behind: the compiler's messages name its path.
-    if !build.status.success() {
-        return Err(build);
-    }
-    let _ = std::fs::remove_file(&src);
-    std::fs::rename(&tmp_bin, &bin).expect("move built binary into cache");
-    Ok(bin)
+    let limit = dewasm_test_helper::test_build_limit(cfg!(feature = "ultra_slow_test"));
+    dewasm_test_helper::build_cached(
+        cache_dir(&spinel),
+        &format!("prog-{hash:016x}"),
+        source,
+        "rb",
+        limit,
+        |src, out| {
+            let mut build = Command::new(&spinel);
+            build
+                .args(TEST_FLAGS)
+                .args(SPINEL_FLAGS)
+                .arg(src)
+                .arg("-o")
+                .arg(out);
+            build
+        },
+    )
 }
 
 /// The cache directory of the `spinel` in use, found once per test binary.

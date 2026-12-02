@@ -3,7 +3,11 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use crate::time_limit::{build_timeout_message, output_within};
 
 /// The directory of the build cache `name` for the toolchain `version_command` reports.
 /// A cache keyed on the source alone hands a later toolchain what an earlier one built.
@@ -27,6 +31,77 @@ pub fn build_cache_dir(name: &str, version_command: &mut Command) -> PathBuf {
     dir
 }
 
+/// Build `source` into the cache entry `key` under `cache`, and return the entry's path.
+/// An entry already there is returned without a build.
+/// `compile(src, out)` is the command that builds the source file `src` into the file `out`.
+/// `Err` carries the output of a command that failed.
+///
+/// A command still running at `limit` is killed with its children, and the build panics.
+/// No file it wrote stays in `cache`, so a later run builds the source again.
+/// The source file stays after a failure or a kill, so the command in the message can run again.
+pub fn build_cached(
+    cache: &Path,
+    key: &str,
+    source: &str,
+    extension: &str,
+    limit: Duration,
+    compile: impl FnOnce(&Path, &Path) -> Command,
+) -> Result<PathBuf, Output> {
+    static ATTEMPTS: AtomicU64 = AtomicU64::new(0);
+
+    let entry = cache.join(key);
+    if entry.exists() {
+        return Ok(entry);
+    }
+
+    // Two threads with the same key may build at the same time.
+    // So each attempt writes files of its own, and only the final rename onto the key is shared.
+    // A rename is atomic.
+    let attempt = format!(
+        "{key}.{}.{}",
+        std::process::id(),
+        ATTEMPTS.fetch_add(1, Ordering::Relaxed)
+    );
+    let out = cache.join(&attempt);
+    let src = cache.join(format!("src-{attempt}.{extension}"));
+    std::fs::write(&src, source).unwrap_or_else(|e| panic!("write {}: {e}", src.display()));
+    let mut command = compile(&src, &out);
+    let Some(output) =
+        output_within(&mut command, limit).unwrap_or_else(|e| panic!("spawn {command:?}: {e}"))
+    else {
+        remove_attempt_outputs(cache, &attempt);
+        panic!("{}", build_timeout_message(&format!("{command:?}"), limit));
+    };
+    if !output.status.success() {
+        return Err(output);
+    }
+    let _ = std::fs::remove_file(&src);
+    std::fs::rename(&out, &entry)
+        .unwrap_or_else(|e| panic!("move {} into the cache: {e}", out.display()));
+    Ok(entry)
+}
+
+/// Remove the output `attempt` and every file named after it, such as an object file.
+fn remove_attempt_outputs(cache: &Path, attempt: &str) {
+    let prefix = format!("{attempt}.");
+    let Ok(entries) = std::fs::read_dir(cache) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name != attempt && !name.starts_with(&prefix) {
+            continue;
+        }
+        let path = entry.path();
+        let _ = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+    }
+}
+
 fn versioned_dir(root: &Path, name: &str, version: &[u8]) -> PathBuf {
     let mut hasher = DefaultHasher::new();
     version.hash(&mut hasher);
@@ -35,8 +110,84 @@ fn versioned_dir(root: &Path, name: &str, version: &[u8]) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::versioned_dir;
-    use std::path::Path;
+    use super::{build_cached, versioned_dir};
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+    use std::time::Duration;
+
+    fn empty_cache(name: &str) -> PathBuf {
+        crate::fresh_scratch_dir(&format!("build-cache-{name}"))
+    }
+
+    fn shell(script: &str, out: &Path) -> Command {
+        let mut command = Command::new("sh");
+        command.args(["-c", script, "sh"]).arg(out);
+        command
+    }
+
+    fn file_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_built_program_is_served_from_the_cache() {
+        let cache = empty_cache("served");
+        let limit = Duration::from_secs(30);
+        let build = |_: &Path, out: &Path| shell(r#"printf built > "$1""#, out);
+        let entry = build_cached(&cache, "prog", "source", "txt", limit, build).unwrap();
+        assert_eq!(std::fs::read(&entry).unwrap(), b"built");
+        assert_eq!(file_names(&cache), ["prog"]);
+
+        let again = build_cached(&cache, "prog", "source", "txt", limit, |_, _| {
+            unreachable!("a cached program is not built again")
+        });
+        assert_eq!(again.unwrap(), entry);
+    }
+
+    #[test]
+    fn a_failed_build_gives_its_output_and_no_entry() {
+        let cache = empty_cache("failed");
+        let build = |_: &Path, out: &Path| shell("echo no-such-name >&2; exit 1", out);
+        let output = build_cached(
+            &cache,
+            "prog",
+            "source",
+            "txt",
+            Duration::from_secs(30),
+            build,
+        )
+        .unwrap_err();
+        assert_eq!(output.stderr, b"no-such-name\n");
+        assert!(!cache.join("prog").exists());
+    }
+
+    #[test]
+    fn a_build_past_its_limit_fails_and_leaves_only_its_source() {
+        let cache = empty_cache("killed");
+        // The files a compiler writes before its limit: an object file and a partial binary.
+        let build = |_: &Path, out: &Path| {
+            std::fs::write(out, b"partial").unwrap();
+            std::fs::write(format!("{}.o", out.display()), b"partial").unwrap();
+            shell("sleep 60", out)
+        };
+        let panic = std::panic::catch_unwind(|| {
+            build_cached(&cache, "prog", "source", "txt", Duration::ZERO, build)
+        })
+        .unwrap_err();
+        let message = panic.downcast_ref::<String>().unwrap();
+        assert!(message.contains("timed out after 0 s"), "{message}");
+        assert!(message.contains("$DEWASM_BUILD_TIMEOUT"), "{message}");
+        let names = file_names(&cache);
+        assert!(
+            names.len() == 1 && names[0].starts_with("src-prog."),
+            "{names:?}"
+        );
+    }
 
     #[test]
     fn two_toolchain_versions_do_not_share_a_directory() {
