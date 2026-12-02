@@ -21,7 +21,7 @@
 //!   It does so when exactly one raw value in the interval masks to the constant.
 //! - [`shift_count_mode`] is the count-position counterpart.
 //!   The `& (width - 1)` a backend emits on a shift count implements wasm's semantic reduction.
-//!   It folds for a constant count.
+//!   It folds for a constant count, and a constant that reduces to 0 removes the shift.
 //!   It drops when the count's exact rendering provably sits in range.
 //!
 //! Soundness rests on the targets' integers being arbitrary-precision two's complement.
@@ -145,7 +145,12 @@ fn may_skip_mask(raw: Bound, bits: u32, ctx: MaskContext, limit: i128) -> bool {
 /// It is dropped exactly when the reduction is provably the identity on the rendered value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ShiftCountMode {
-    /// A constant count, already reduced modulo the width: emit the value as is.
+    /// A constant count that reduces to 0: the shift returns its operand.
+    /// Emit the operand in the context [`bin_operand_context`] gives it, with no shift operator.
+    /// A `shl` keeps its result mask decision.
+    /// A signed right shift emits its `Masked` operand with no signed view and no result mask.
+    Identity,
+    /// A constant count, already reduced modulo the width to `1..bits`: emit the value as is.
     Constant(u32),
     /// The count's `Masked` rendering provably sits in `0..bits`: emit that rendering as is.
     InRange,
@@ -165,7 +170,10 @@ pub enum ShiftCountMode {
 /// An `InRange` site must then emit that rendering.
 pub fn shift_count_mode(e: &Expr, bits: u32, limit: i128) -> ShiftCountMode {
     if matches!(e, Expr::I32Const(_) | Expr::I64Const(_)) {
-        return ShiftCountMode::Constant(count_bound(e, bits).0);
+        return match count_bound(e, bits).0 {
+            0 => ShiftCountMode::Identity,
+            c => ShiftCountMode::Constant(c),
+        };
     }
     let b = Elision::none(limit).bound(e, bits, MaskContext::Masked);
     if b.lo >= 0 && b.hi < i128::from(bits) {
@@ -547,6 +555,12 @@ impl Elision {
                             shl(ba.hi, cmax),
                         ];
                         Bound::new(*c.iter().min().unwrap(), *c.iter().max().unwrap())
+                    }
+                    // The backend emits the `Masked` operand itself, with no signed view.
+                    I32ShrS | I64ShrS
+                        if shift_count_mode(b, bits, self.limit) == ShiftCountMode::Identity =>
+                    {
+                        ba
                     }
                     I32ShrS | I64ShrS => {
                         let s = signed_view(ba, bits);
@@ -1141,13 +1155,12 @@ mod tests {
 
     #[test]
     fn shift_count_folds_a_constant_reduced_modulo_the_width() {
-        use ShiftCountMode::Constant;
+        use ShiftCountMode::{Constant, Identity};
         assert_eq!(shift_count_mode(&Expr::I32Const(2), 32, LIMIT), Constant(2));
-        // The width itself reduces to 0; the shift still happens, by nothing.
-        assert_eq!(
-            shift_count_mode(&Expr::I32Const(32), 32, LIMIT),
-            Constant(0)
-        );
+        // A count that reduces to 0 leaves no shift.
+        assert_eq!(shift_count_mode(&Expr::I32Const(0), 32, LIMIT), Identity);
+        assert_eq!(shift_count_mode(&Expr::I32Const(32), 32, LIMIT), Identity);
+        assert_eq!(shift_count_mode(&Expr::I64Const(64), 64, LIMIT), Identity);
         // 32 and 63 are valid i64 counts and stay themselves.
         assert_eq!(
             shift_count_mode(&Expr::I64Const(32), 64, LIMIT),
@@ -1162,6 +1175,22 @@ mod tests {
             shift_count_mode(&Expr::I32Const(-3i32 as u32), 32, LIMIT),
             Constant(29)
         );
+    }
+
+    #[test]
+    fn signed_shift_by_zero_is_bound_as_its_masked_operand() {
+        // The signed view of a full-range operand reaches negative values.
+        // A count that reduces to 0 emits the operand with no signed view, so no mask is needed.
+        let shr = bin(BinOp::I32ShrS, local(0), Expr::I32Const(32));
+        assert!(elides_mask(&shr, Masked, LIMIT));
+        // An equality against the top value finds that value, not its signed view -1.
+        let (e, _, t) = eq_const_rewrite(&shr, 0xffff_ffff, LIMIT)
+            .expect("one raw value masks to the constant");
+        assert!(matches!(e, Expr::Bin(BinOp::I32ShrS, ..)));
+        assert_eq!(t, 0xffff_ffff);
+        // A count that reduces to 1 keeps the signed view.
+        let shr = bin(BinOp::I32ShrS, local(0), Expr::I32Const(33));
+        assert!(!elides_mask(&shr, Masked, LIMIT));
     }
 
     #[test]

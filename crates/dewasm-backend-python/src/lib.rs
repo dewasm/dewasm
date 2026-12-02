@@ -2056,7 +2056,10 @@ impl<'a> Gen<'a> {
                 }
                 let ra = self.expr(a, bin_operand_context(*op, 0, b, ctx));
                 let rb = match shift_width(*op) {
-                    Some(bits) => self.shift_count(b, bits),
+                    Some(bits) => match self.shift_count(b, bits) {
+                        Some(rb) => rb,
+                        None => return unshifted(*op, ra, elide(ctx, expr)),
+                    },
                     None => self.expr(b, bin_operand_context(*op, 1, a, ctx)),
                 };
                 self.bin(*op, &ra, &rb, elide(ctx, expr))
@@ -2084,14 +2087,16 @@ impl<'a> Gen<'a> {
     /// - A constant folds at conversion time.
     /// - A provably in-range count is emitted as its `Masked` rendering alone.
     /// - Anything else is emitted under `& (bits - 1)`.
-    fn shift_count(&self, b: &Expr, bits: u32) -> String {
-        match shift_count_mode(b, bits, ELISION_LIMIT) {
+    /// - `None` is a constant that reduces to 0, so the shift is rendered by [`unshifted`].
+    fn shift_count(&self, b: &Expr, bits: u32) -> Option<String> {
+        Some(match shift_count_mode(b, bits, ELISION_LIMIT) {
+            ShiftCountMode::Identity => return None,
             ShiftCountMode::Constant(c) => c.to_string(),
             ShiftCountMode::InRange => self.expr(b, MaskContext::Masked),
             ShiftCountMode::Masked => {
                 format!("({} & {})", self.expr(b, MaskContext::Modular), bits - 1)
             }
-        }
+        })
     }
 
     /// An expression in boolean context (an `if`/`br_if` test).
@@ -2296,6 +2301,16 @@ fn mask32_unless(elide: bool, e: String) -> String {
         format!("({e})")
     } else {
         format!("(({e}) & 0xFFFFFFFF)")
+    }
+}
+
+/// The shift `op` of the rendered operand `a` by a count that reduces to 0.
+/// See [`ShiftCountMode::Identity`].
+fn unshifted(op: BinOp, a: String, elide_mask: bool) -> String {
+    match op {
+        BinOp::I32Shl if !elide_mask => format!("({a} & 0xFFFFFFFF)"),
+        BinOp::I64Shl if !elide_mask => format!("({a} & 0xFFFFFFFFFFFFFFFF)"),
+        _ => a,
     }
 }
 
@@ -2511,11 +2526,10 @@ mod masks {
             &i32_expr("(i32.shl (local.get 0) (i32.const 2))"),
             "l0 = ((l0 << 2) & 0xFFFFFFFF)",
         );
-        // The width reduces to 0, and the shift stays.
-        // The unmoved value makes the result mask the identity, so it drops too.
+        // The width reduces to 0, and a shift by 0 is its operand.
         assert_line(
-            &i32_expr("(i32.shl (local.get 0) (i32.const 32))"),
-            "l0 = (l0 << 0)",
+            &i32_expr("(i32.shl (local.get 1) (i32.const 32))"),
+            "l0 = l1",
         );
         // A variable count keeps the reduction.
         assert_line(
@@ -2526,6 +2540,32 @@ mod masks {
         assert_line(
             &i64_expr("(i64.shl (local.get 0) (i64.and (local.get 1) (i64.const 63)))"),
             "l0 = ((l0 << (l1 & 63)) & 0xFFFFFFFFFFFFFFFF)",
+        );
+    }
+
+    #[test]
+    fn shift_by_zero_is_its_operand() {
+        // The operand of `shl` renders modular, so the site's result mask stays where needed.
+        assert_line(
+            &i32_expr("(i32.shl (i32.add (local.get 0) (local.get 1)) (i32.const 0))"),
+            "l0 = ((l0 + l1) & 0xFFFFFFFF)",
+        );
+        // The masked operand of a signed shift is the result, with no signed view.
+        assert_line(
+            &i32_expr("(i32.shr_s (local.get 1) (i32.const 32))"),
+            "l0 = l1",
+        );
+        assert_line(
+            &i64_expr("(i64.shr_u (local.get 1) (i64.const 64))"),
+            "l0 = l1",
+        );
+        // An equality compares the operand against the unsigned constant, not against -1.
+        assert_line(
+            &body(
+                "(module (func (export \"f\") (param i32) (result i32) \
+                 (i32.eq (i32.shr_s (local.get 0) (i32.const 0)) (i32.const -1))))",
+            ),
+            "return (1 if l0 == 4294967295 else 0)",
         );
     }
 
