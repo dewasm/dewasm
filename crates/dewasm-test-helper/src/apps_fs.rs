@@ -196,33 +196,6 @@ pub const RG_SEARCH: FsAppCase = FsAppCase {
     }],
 };
 
-/// CPython 3.14.9 executing a one-liner.
-/// It reads its standard library from guest `/lib`.
-/// That is the cache-preopened `cache/cpython-lib/lib` tree.
-/// The heaviest interpreter case: a ~30 MB wasm.
-/// Ground truth (Wasmtime):
-///
-/// ```console
-/// wasmtime --dir cache/cpython-lib/lib::/lib --env PYTHONHOME=/ \
-///   --env PYTHONPATH=/lib/python3.14 cache/cpython.wasm \
-///   -c 'print("hello from cpython", 6 * 7)'
-/// ```
-pub const CPYTHON_HELLO: FsAppCase = FsAppCase {
-    name: "cpython_hello",
-    wasm: "cpython",
-    class: "Cpython",
-    env: &[("PYTHONHOME", "/"), ("PYTHONPATH", "/lib/python3.14")],
-    preopens: &[],
-    cache_preopens: &[("/lib", "cpython-lib/lib")],
-    stage: &[],
-    runs: &[FsRun {
-        args: &["python", "-c", "print('hello from cpython', 6 * 7)"],
-        stdin: "",
-        expect_stdout: Some("hello from cpython 42\n"),
-        assert_host: assert_none,
-    }],
-};
-
 /// CRuby 3.4 executing a one-liner (the "Ruby on Ruby" goal example).
 /// It reads its standard library from guest `/usr`.
 /// That is the cache-preopened `cache/ruby-lib/usr` tree.

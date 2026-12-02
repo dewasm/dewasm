@@ -85,7 +85,7 @@ They are `pub const` cases in `crates/dewasm-test-helper/src/apps_fs.rs`:
 - the QuickJS file-I/O case;
 - the sqlite3 DB-file case;
 - `ripgrep`;
-- the CPython/CRuby runtime examples.
+- the CRuby runtime examples.
 
 Each is driven by its own per-case macro (`qjs_file_io_e2e!` … `cruby_hello_e2e!`).
 The sqlite3 C-API / callback drives live in `apps_capi.rs`.

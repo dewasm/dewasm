@@ -245,11 +245,6 @@ eval { $inst->invoke('_start'); };
 die $@ if $@ && !(ref($@) && $@->isa('Wasm3::Rt::Exit'));
 "#;
 
-const PERL_CPYTHON_GLUE: &str = r#"my $inst = Cpython->new({}, args => ['python', '-c', "print('hello from cpython', 6 * 7)"], env => { 'PYTHONHOME' => '/', 'PYTHONPATH' => '/lib/python3.14' }, preopens => { '/lib' => '{cache}/cpython-lib/lib' });
-eval { $inst->invoke('_start'); };
-die $@ if $@ && !(ref($@) && $@->isa('Cpython::Rt::Exit'));
-"#;
-
 const PERL_CRUBY_GLUE: &str = r#"my $inst = Cruby->new({}, args => ['ruby', '-e', 'puts "hello from cruby #{6*7}"'], env => {}, preopens => { '/usr' => '{cache}/ruby-lib/usr' });
 eval { $inst->invoke('_start'); };
 die $@ if $@ && !(ref($@) && $@->isa('Cruby::Rt::Exit'));
@@ -638,7 +633,6 @@ dewasm_test_helper::gzip_e2e!(Perl);
 dewasm_test_helper::qjs_file_io_e2e!(Perl, PERL_QJS_FILE_IO_GLUE);
 dewasm_test_helper::sqlite3_shell_dbfile_e2e!(Perl, PERL_SQLITE3_SHELL_GLUE);
 dewasm_test_helper::rg_search_e2e!(Perl, PERL_RG_SEARCH_GLUE);
-dewasm_test_helper::cpython_hello_e2e!(Perl, PERL_CPYTHON_GLUE);
 // The `ultra` category: measured ~57s locally (CRuby-on-Perl).
 // That crosses the ~1-minute CI-runner line the other backends' CRuby cases stay under.
 // The packed variant is the same interpreter plus the standard library embedded by Wizer.

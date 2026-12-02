@@ -127,11 +127,6 @@ fn fs_apps() {
     );
     dewasm_test_helper::run_fs_app_case(
         &dewasm_test_helper::Wasmtime,
-        &dewasm_test_helper::CPYTHON_HELLO,
-        "",
-    );
-    dewasm_test_helper::run_fs_app_case(
-        &dewasm_test_helper::Wasmtime,
         &dewasm_test_helper::CRUBY_HELLO,
         "",
     );

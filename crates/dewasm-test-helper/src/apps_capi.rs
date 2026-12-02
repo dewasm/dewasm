@@ -80,7 +80,7 @@ pub const LIBSQLITE3_C_API: CApiCase = CApiCase {
     name: "libsqlite3_c_api",
     wasm: "libsqlite3",
     class: "Libsqlite3",
-    expect_stdout: "version: 3.53.3-wasm\n20|y\n10|x\nC-API-OK\n",
+    expect_stdout: "version: 3.54.1-wasm\n20|y\n10|x\nC-API-OK\n",
     stage: &[],
     assert_host: assert_none,
 };

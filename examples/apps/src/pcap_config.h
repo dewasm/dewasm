@@ -27,9 +27,11 @@
 #define DEWASM_PCAP_CONFIG_H
 
 /* 1. Feature macros the BPF compiler reads. */
+/* `pcap-int.h` fails with an error unless the `config.h` of a `libpcap` build defines this. */
+#define LIBPCAP_CONFIG_H
 #define PACKAGE_NAME "libpcap"
-#define PACKAGE_STRING "libpcap 1.11.0"
-#define PACKAGE_VERSION "1.11.0"
+#define PACKAGE_STRING "libpcap 1.11.1"
+#define PACKAGE_VERSION "1.11.1"
 #define HAVE_SNPRINTF 1
 #define HAVE_VSNPRINTF 1
 #define HAVE_STRERROR 1

@@ -272,13 +272,6 @@ except Wasm3Rt.Exit:
     pass
 "#;
 
-const PYTHON_CPYTHON_GLUE: &str = r#"inst = Cpython({}, args=["python", "-c", "print('hello from cpython', 6 * 7)"], env={"PYTHONHOME": "/", "PYTHONPATH": "/lib/python3.14"}, preopens={"/lib": "{cache}/cpython-lib/lib"})
-try:
-    inst.invoke("_start")
-except CpythonRt.Exit:
-    pass
-"#;
-
 const PYTHON_CRUBY_GLUE: &str = r#"inst = Cruby({}, args=["ruby", "-e", "puts \"hello from cruby #{6*7}\""], env={}, preopens={"/usr": "{cache}/ruby-lib/usr"})
 try:
     inst.invoke("_start")
@@ -702,11 +695,10 @@ dewasm_test_helper::gzip_e2e!(Python);
 dewasm_test_helper::qjs_file_io_e2e!(Python, PYTHON_QJS_FILE_IO_GLUE);
 dewasm_test_helper::sqlite3_shell_dbfile_e2e!(Python, PYTHON_SQLITE3_SHELL_GLUE);
 dewasm_test_helper::rg_search_e2e!(Python, PYTHON_RG_SEARCH_GLUE);
-dewasm_test_helper::cpython_hello_e2e!(Python, PYTHON_CPYTHON_GLUE);
 dewasm_test_helper::cruby_hello_e2e!(Python, PYTHON_CRUBY_GLUE);
 // The `ultra` category (issue #126): the reason is host-CPython memory, not time.
-// The e2e binary starts the memory-heavy cases adjacent in name order on threads at the same time.
-// Those are `cpython_hello`, `cruby_hello`, and this one.
+// The e2e binary started the memory-heavy cases adjacent in name order on threads at the same time.
+// Those were `cpython_hello`, `cruby_hello`, and this one; the CPython app is gone since.
 // Three of them exhausted the CI runner (SIGTERM, the #23 signature).
 // The pre-existing two fit.
 // The packed case is the one added last, so it leaves the CI run.

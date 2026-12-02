@@ -27,20 +27,19 @@ The entry then records that evidence so the investigation is not repeated.
 
 | App | Source | Wasm features beyond baseline | Verdict |
 | --- | --- | --- | --- |
-| `cowsay.wasm` 0.3.0 (`cowsay` 3.8.4 in C) | our own release, at a fixed version in `setup.sh` | none | ✅ in scope (shipping) |
+| `cowsay.wasm` 0.4.0 (`cowsay` 3.8.4 in C) | our own release, at a fixed version in `setup.sh` | none | ✅ in scope (shipping) |
 | `quickjs-ng` v0.18.0 | fixed version in `setup.sh` | reference-types *encoding only*¹ | ✅ in scope (shipping, **deepened**³) |
-| sqlite3 3.53.3 (three shapes) | fixed version in `setup.sh` | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, **deepened**⁴) |
-| CPython 3.14.9 | fixed version in `setup.sh` | none | ✅ in scope (shipping, **executes on every backend**⁵) |
-| CPython 3.14.9 as a library (`cpython-sdk`) | `wasi-sdk` build in `setup.sh` from the source release at a fixed version | none in the reactor the `pygments.rb` recipe links from it (it carries the features `wasi-sdk` 34 emits by default: bulk memory, sign extension, nontrapping conversions, mutable globals, multi-value, reference-types *encoding only*¹) | ✅ in scope (a build input, not a module: the Rails example's `pygments.rb` reactor¹⁷) |
+| sqlite3 3.54.1 (three shapes) | fixed version in `setup.sh` | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, **deepened**⁴) |
+| CPython 3.14.10 as a library (`cpython-sdk`) | `wasi-sdk` build in `setup.sh` from the source release at a fixed version | none in the reactor the `pygments.rb` recipe links from it (it carries the features `wasi-sdk` 34 emits by default: bulk memory, sign extension, nontrapping conversions, mutable globals, multi-value, reference-types *encoding only*¹) | ✅ in scope (a build input, not a module: the Rails example's `pygments.rb` reactor¹⁷) |
 | CRuby 3.4 (ruby.wasm 2.10.1) | fixed version in `setup.sh` | none | ✅ in scope (shipping, **executes on every backend**⁵) |
 | CRuby 3.4 packed with `wasi-vfs` | derived in-cache by `setup.sh`¹³ | none (audited 2026-08-04) | ✅ in scope (shipping, **executes on every backend**¹³) |
-| `mruby` 3.4.0 | `wasi-sdk` build in `setup.sh` from a source release at a fixed version | **exception-handling** (accepted input¹⁴), reference-types *encoding only*¹ | ✅ in scope (shipping, **executes on every backend but Bash**¹⁴) |
+| `mruby` 4.1.0 | `wasi-sdk` build in `setup.sh` from a source release at a fixed version | **exception-handling** (accepted input¹⁴), reference-types *encoding only*¹ | ✅ in scope (shipping, **executes on every backend but Bash**¹⁴) |
 | Pandoc | see below | **`simd`** | ⛔ deferred |
 | `zeroperl` (Perl 5.42) | [`6over3/zeroperl`](https://github.com/6over3/zeroperl) via the `@6over3/zeroperl-ts` `npm` package at a fixed version in `scripts/zeroperl.sh` | none | ✅ in scope (shipping, **executes on every backend**¹²) |
 | LightningCSS | see below | unaudited (unverified fork build) | ⛔ deferred |
-| `ripgrep` 15.2.0 | Cargo build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, file access on every backend⁶) |
+| `ripgrep` 16.0.0 | Cargo build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, file access on every backend⁶) |
 | `minigzip` (`zlib` 1.4) | `wasi-sdk` build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, **every backend**⁷) |
-| `libpcap` 1.11.0 (BPF filter compiler) | `wasi-sdk` reactor build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, C-API on every backend⁸) |
+| `libpcap` 1.11.1 (BPF filter compiler) | `wasi-sdk` reactor build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, C-API on every backend⁸) |
 | tree-sitter 0.27.2 + `tree-sitter-json` 0.24.8 | `wasi-sdk` reactor build in `setup.sh` from a source release at a fixed version | none (baseline after the `wasm-opt` pass)¹¹ | ✅ in scope (shipping, C-API on every backend¹⁰) |
 | Lua 5.4.7 | see below | no artifact to audit (SjLj build crashes `wasm-ld`, prebuilts broken) | ⛔ deferred |
 | PHP | see below | no artifact to audit (no maintained wasm32-wasip1 build) | ⛔ deferred |
@@ -111,7 +110,7 @@ So `stdin` now uses a short read (`IO#readpartial` / `os.read`).
 That is the WASI semantics Wasmtime already follows.
 
 ⁴ **sqlite3 deepened.**
-The source release of version 3.53.3 yields **three** artifacts.
+The source release of version 3.54.1 yields **three** artifacts.
 The existing set of WASI file system calls covers the life of a DB *file*.
 It also covers a guest→host callback.
 They need no new WASI unit.
@@ -135,11 +134,14 @@ They do not exercise new WASI file operations.
   Its expectation is a fixed string.
 
 ⁵ **CPython / CRuby executed across backends.**
-Both language-runtime binaries are converted *and run*.
+The prebuilt CPython app left the cache on 2026-12-02: its upstream 3.14.10 release has no files.
+Its lines below record what it showed while it ran; the CRuby case is the one that runs now.
+
+Both language-runtime binaries were converted *and run*.
 Each reads its standard library from a preopened directory.
-`setup.sh` extracts the trees: `cache/cpython-lib/lib/python3.14`, `cache/ruby-lib/usr/local/lib/ruby`.
-They are shared per-case constants (`CPYTHON_HELLO`, `CRUBY_HELLO`).
-`cpython_hello_e2e!`/`cruby_hello_e2e!` drive them.
+`setup.sh` extracts the CRuby tree, `cache/ruby-lib/usr/local/lib/ruby`.
+The CPython tree was `cache/cpython-lib/lib/python3.14`.
+The shared case constant is `CRUBY_HELLO`, driven by `cruby_hello_e2e!`.
 The standard library trees mount straight from the app cache via the case's `cache_preopens` field.
 They are never copied.
 Each case is ground-truthed against `wasmtime --dir`.
@@ -154,9 +156,9 @@ The wide import lists below include functions no backend implements:
 But none is *called* on the interpreter boot + one-liner path.
 So the implemented set of system calls is enough, as measured by running to success.
 
-Every backend runs both cases; what varies is the speed category.
+Every backend runs the CRuby case; what varies is the speed category.
 Where a case sits at `ultra`, the cost is wall time, not a failure to run.
-Those are both cases on Go, Java and Bash, plus CRuby on Perl.
+Those are Go, Java, Bash, and Perl.
 The output is correct, so those runs stay out of CI and happen by hand before a release.
 
 Java needed two splitter fixes to run them at all:
@@ -177,7 +179,7 @@ So CPython's boot otherwise exhausts the 8 MB process stack and dies of SIGSEGV.
 The generated standalone entry point raises it already; a library-mode embedder has to do it itself.
 
 ⁶ **`ripgrep`.**
-`ripgrep` built from the source release of version 15.2.0.
+`ripgrep` built from the source release of version 16.0.0.
 The build uses `cargo build --release --target wasm32-wasip1`.
 It uses default features, which already exclude pcre2.
 So it needs no changes.
@@ -218,7 +220,7 @@ So these live in a dedicated `run_gzip_cases` that each backend calls.
 It uses the bytes-capable `run_bytes`/`run_command_bytes` helpers.
 
 ⁸ **`libpcap` (Track A).**
-`libpcap` built from the upstream release of version 1.11.0 as a C-API library.
+`libpcap` built from the upstream release of version 1.11.1 as a C-API library.
 The build uses `wasi-sdk clang --target=wasm32-wasip1 -mexec-model=reactor`.
 It compiles only the platform-independent BPF-filter-compilation translation units.
 It has no capture backend.
@@ -287,7 +289,7 @@ The DWARF fixture is not among them, since it keeps its debug information.
 Besides making them smaller, `wasm-opt` re-encodes the overlong `call_indirect` immediates.
 The LLVM toolchain emits those immediates.
 So these modules audit as *pure* baseline rather than baseline + the reference-types encoding bit¹.
-The fetched release artifacts (`qjs`, CPython, CRuby) still carry that bit.
+The fetched release artifacts (`qjs`, CRuby) still carry that bit.
 `cowsay` is fetched as a release but audits as pure baseline too.
 That is because its own release workflow runs the same `wasm-opt` pass before publishing.
 
@@ -359,7 +361,9 @@ But the speed categories still vary by backend.
 On Python the constraint is host memory rather than the clock.
 
 ¹⁴ **`mruby` (audited 2026-08-14).**
-`mruby` built from the source tarball of version 3.4.0 with `wasi-sdk` Clang for wasm32-wasip1.
+`mruby` built from the source tarball of version 4.1.0 with `wasi-sdk` Clang for wasm32-wasip1.
+Its compiler is Prism, a Git submodule the tarball leaves out.
+So `setup.sh` also fetches Prism at the commit that tag names.
 `setjmp`/`longjmp` lowers onto the final exception-handling proposal (`-mllvm -wasm-enable-sjlj`).
 So this is the app that exercises `try_table`/`throw` end to end.
 Exception handling is accepted input lowered per backend.
@@ -444,7 +448,7 @@ It competes with the wasm interpreters hand-written in the target languages (`wa
 The speed benchmark suite measures that comparison.
 
 ¹⁷ **CPython as a library (`cpython-sdk`, audited 2026-10-23).**
-CPython 3.14.9 built from its source release with `wasi-sdk`, by its own `Tools/wasm/wasi`.
+CPython 3.14.10 built from its source release with `wasi-sdk`, by its own `Tools/wasm/wasi`.
 The cache holds `libpython3.14.a` and the static libraries of its built-in modules.
 It also holds the headers, this build's `pyconfig.h`, and the standard library without its tests.
 It is a build input: no e2e case converts it, and nothing runs it as is.
@@ -453,7 +457,6 @@ The reactor imports the Pygments that gem ships in `pyg_init`.
 Wizer runs that function ahead of time and writes the memory into the module.
 The Rails example converts the result with the Ruby backend.
 So the converted interpreter starts with Pygments ready, in place of about 40 seconds of boot.
-The `cpython` app above is the same version as a command, from a prebuilt release.
 
 ## Deferred: Pandoc
 
@@ -532,7 +535,7 @@ The `cpython` app above is the same version as a command, from a prebuilt releas
 
 The audit also prints each binary's imported WASI functions; the widest candidates are:
 
-- **CPython**: 42 functions, the full p1 surface.
+- **CPython** (the prebuilt app, removed 2026-12-02): 42 functions, the full p1 surface.
   It includes `fd_pread`/`fd_pwrite`/`fd_tell`/`fd_advise`/`fd_datasync`.
   It also includes `path_link`/`path_rename`/`path_symlink`, `sched_yield`, and the four `sock_*` functions.
 - **CRuby**: 37 functions.
@@ -543,7 +546,5 @@ Importing is not calling: the out-of-scope `sock_*` imports still resolve to the
 But a runtime implementation is not required for scripts that never open sockets.
 Running both to success confirmed this (footnote ⁵).
 Both runtimes read their standard library trees from a preopened directory when they start.
-`setup.sh` now extracts those trees, and the e2e cases preopen them:
-
-- `cache/cpython-lib/lib/python3.14` at guest `/lib`;
-- `cache/ruby-lib/usr/local/lib/ruby` at guest `/usr`.
+`setup.sh` extracts the CRuby tree, `cache/ruby-lib/usr/local/lib/ruby`.
+The e2e case preopens it at guest `/usr`.

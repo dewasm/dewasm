@@ -4,14 +4,14 @@
 
 # `ripgrep`: built from the source release at a fixed version with `cargo` for wasm32-wasip1.
 # Default features, which already exclude pcre2.
-# No changes are needed: `ripgrep` 15.2.0 builds clean for wasip1 as-is.
+# No changes are needed: `ripgrep` 16.0.0 builds clean for wasip1 as-is.
 # A Ruby-only file system example (recursive directory search over a preopened tree).
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-RG_URL="https://github.com/BurntSushi/ripgrep/archive/refs/tags/15.2.0.tar.gz"
-RG_SHA256="7605249d3eb0d5f170e3414498e3344e26b1e7a147aec518b57090b80036a562"
-RG_DIR="ripgrep-15.2.0"
+RG_URL="https://github.com/BurntSushi/ripgrep/archive/refs/tags/16.0.0.tar.gz"
+RG_SHA256="17e7a1a0db80ed9618a0963c7ae4aecb8fce25c70cf7ebed514daf2b38a0d153"
+RG_DIR="ripgrep-16.0.0"
 
 rg_stamp="cache/rg.src-sha256"
 rg_want="$(printf '%s\n%s' "$RG_SHA256" "$(wasm_opt_version)")"

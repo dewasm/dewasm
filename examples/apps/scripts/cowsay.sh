@@ -9,5 +9,5 @@
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 fetch_app cowsay \
-  "https://github.com/dewasm/cowsay.wasm/releases/download/v0.3.0/cowsay.wasm" \
-  984e2db339d94079e07344917d6e68fdd1826d5ebde343fe91be07d10c8f5401
+  "https://github.com/dewasm/cowsay.wasm/releases/download/v0.4.0/cowsay.wasm" \
+  eccdb5f0ce5593592c8de4a45bd33eb8ddf820ecc26cb879e3f68e9947f647ca

@@ -89,7 +89,7 @@ They are in `crates/dewasm-backend-bash/tests/e2e.rs`.
   Integer-only programs (`cowsay`, `minigzip`) run fine.
   Slower cases still are in the `ultra_slow_test` category, which is kept out of CI:
   - the interactive `qjs` REPL case on a pseudo-terminal;
-  - the large interpreter and reactor apps (CPython, CRuby, `zeroperl`);
+  - the large interpreter and reactor apps (CRuby, `zeroperl`);
   - the `toywasm` and `wasm3` cases, where a converted wasm interpreter runs a second wasm binary;
   - the DOOM and NES frame snapshots.
 - Every generated function ends with an explicit `return 0`.

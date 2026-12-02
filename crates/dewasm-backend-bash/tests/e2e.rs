@@ -344,30 +344,17 @@ wasm3_invoke '_start'
 exit 0
 "#;
 
-/// CPython reading its standard library from the cache-preopened tree at `/lib`.
-/// `WASI_ENV` carries `PYTHONHOME`/`PYTHONPATH` as `NAME=value` strings.
-/// The standalone main also builds those strings.
+/// CRuby reading its standard library from the cache-preopened tree at `/usr`: Ruby on Bash.
 ///
-/// These two interpreters need the leading `ulimit`; the smaller file system apps do not.
+/// The interpreters need the leading `ulimit`; the smaller file system apps do not.
 /// Each wasm call nests one native Bash call.
-/// CPython's boot recurses far enough to exhaust the 8 MB default process stack.
+/// An interpreter's boot recurses far enough to exhaust the 8 MB default process stack.
 /// That is a real SIGSEGV, not a trappable wasm stack overflow.
-/// Measured: without this line the trial dies of signal 11 before the boot ends.
+/// Measured on CPython: without this line the trial died of signal 11 before the boot ended.
 /// The generated *standalone* entrypoint raises the soft stack-size limit for this reason.
 /// A library-mode embedder has to do it itself, and the glue is that embedder.
 /// So it repeats the line, with the same `unlimited`-then-hard-limit fallback.
 /// It also has the same silent degradation if a sandbox refuses both.
-const BASH_CPYTHON_GLUE: &str = r#"ulimit -s unlimited 2>/dev/null || ulimit -s "$(ulimit -Hs)" 2>/dev/null || true
-WASI_ARGS=(python -c "print('hello from cpython', 6 * 7)")
-WASI_ENV=(PYTHONHOME=/ PYTHONPATH=/lib/python3.14)
-WASI_DIRS=('{cache}/cpython-lib/lib::/lib')
-cpython_init || { echo "init failed" >&2; exit 1; }
-cpython_invoke '_start'
-exit 0
-"#;
-
-/// CRuby reading its standard library from the cache-preopened tree at `/usr`: Ruby on Bash.
-/// Raises the stack-size limit for the same reason [`BASH_CPYTHON_GLUE`] does.
 const BASH_CRUBY_GLUE: &str = r#"ulimit -s unlimited 2>/dev/null || ulimit -s "$(ulimit -Hs)" 2>/dev/null || true
 WASI_ARGS=(ruby -e 'puts "hello from cruby #{6*7}"')
 WASI_ENV=()
@@ -895,12 +882,11 @@ dewasm_test_helper::rg_search_e2e!(Bash, BASH_RG_SEARCH_GLUE);
 // Each later evaluation is slower than the last.
 // That exceeds the shared per-prompt `PTY_TIMEOUT`, and the case timed out on CI (#22).
 dewasm_test_helper::qjs_repl_pty_e2e!(Bash, ultra);
-// The two language-runtime giants and the packed CRuby run under Bash too (issue #143).
-// All three are `ultra`: each arithmetic operation costs a Bash function call under the softfloat.
+// CRuby and the packed CRuby run under Bash too (issue #143).
+// Both are `ultra`: each arithmetic operation costs a Bash function call under the softfloat.
 // The `wasi-vfs`-packed CRuby serves its standard library from guest memory.
 // So it needs no preopens.
-// All three run at `slow` on the other backends, so the apps stay CI-covered.
-dewasm_test_helper::cpython_hello_e2e!(Bash, BASH_CPYTHON_GLUE, ultra);
+// Both run at `slow` on the other backends, so the apps stay CI-covered.
 dewasm_test_helper::cruby_hello_e2e!(Bash, BASH_CRUBY_GLUE, ultra);
 dewasm_test_helper::cruby_packed_hello_e2e!(Bash, ultra);
 // `ultra`: interpreting the `cowsay` guest through the converted interpreter is slow.
