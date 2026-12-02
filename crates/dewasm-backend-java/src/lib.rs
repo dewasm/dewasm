@@ -407,6 +407,8 @@ fn new_gen(
         flat: RefCell::new(None),
         state_tables: RefCell::new(Vec::new()),
         sigs: RefCell::new(Vec::new()),
+        state_edges: RefCell::new(Vec::new()),
+        emitting_state: Cell::new(0),
         mv_counter: Cell::new(0),
         cur_base: RefCell::new(String::new()),
         cur_frame_ty: RefCell::new(String::new()),
@@ -818,6 +820,11 @@ struct Gen<'a> {
     /// The function types `call_indirect` calls without boxing.
     /// Each becomes the interface `Sig{k}` with its `ref{k}`/`ci{k}` helpers (`emit_signatures`).
     sigs: RefCell<Vec<Sig>>,
+    /// The transitions of the current dispatch, as (from state, to state), in emission order.
+    /// They decide the state numbering (`dispatch_order`).
+    state_edges: RefCell<Vec<(u32, u32)>>,
+    /// The state whose body is being emitted, the source of the transitions it holds.
+    emitting_state: Cell<u32>,
     /// Monotonic counter for the temps (`__mvN`) that unpack a multi-value result.
     mv_counter: Cell<usize>,
     /// Base name (`f47`) and frame type (`Frame47`) of the current function.
@@ -2975,11 +2982,16 @@ impl<'a> Gen<'a> {
     /// The dispatch loop then makes the only indirect jump.
     /// A `switch` here would add a second one, and an interpreter loop pays both per instruction.
     fn state_table_jump(&self, w: &mut CodeWriter, index: &Expr, states: &[u32], otherwise: u32) {
+        let from = self.emitting_state.get();
+        self.state_edges
+            .borrow_mut()
+            .extend(states.iter().chain([&otherwise]).map(|&to| (from, to)));
         let list = states
             .iter()
-            .map(u32::to_string)
+            .map(|&s| state_token(s))
             .collect::<Vec<_>>()
             .join(",");
+        let otherwise = state_token(otherwise);
         let k = {
             let mut tables = self.state_tables.borrow_mut();
             tables.push(list);
@@ -3001,12 +3013,16 @@ impl<'a> Gen<'a> {
 
     /// A transition: the target goes in `f.state`, and `STATE_JUMP` skips to the dispatch loop.
     fn jump_line(&self, w: &mut CodeWriter, state: u32) {
-        w.line(format!("f.state = {state}; {} = {STATE_JUMP};", self.br()));
+        let from = self.emitting_state.get();
+        self.state_edges.borrow_mut().push((from, state));
+        let to = state_token(state);
+        w.line(format!("f.state = {to}; {} = {STATE_JUMP};", self.br()));
     }
 
     /// A transition appended by the walk itself, where a branch may already be pending.
     /// A pending branch wins: it was taken first.
     fn transition(&self, st: &mut [CodeWriter], pending: &mut [bool], at: usize, state: u32) {
+        self.emitting_state.set(at as u32);
         if pending[at] {
             st[at].line(format!("if ({} == 0) {{", self.br()));
             st[at].indent();
@@ -3024,6 +3040,7 @@ impl<'a> Gen<'a> {
     /// A state leaves `STATE_JUMP` to go on, or `-1` once the function returns.
     fn emit_dispatch(&self, w: &mut CodeWriter, body: &[Stmt]) {
         let n = self.flat.borrow().as_ref().map_or(0, |p| p.nstates) as usize;
+        self.state_edges.borrow_mut().clear();
         let mut st: Vec<CodeWriter> = (0..n).map(|_| CodeWriter::new("\t")).collect();
         let mut pending = vec![false; n];
         let last = self.flat_seq(&mut st, &mut pending, 0, body);
@@ -3036,11 +3053,24 @@ impl<'a> Gen<'a> {
                 st[last].line(format!("{br} = -1;"));
             }
         }
-        let names: Vec<String> = st
+        let numbering = dispatch_order(n, &self.state_edges.borrow());
+        let mut texts: Vec<Option<String>> = st
             .into_iter()
-            .map(|c| {
+            .map(|c| Some(renumber_states(&c.finish(), &numbering)))
+            .collect();
+        for def in self.part_defs.borrow_mut().iter_mut() {
+            *def = renumber_states(def, &numbering);
+        }
+        for list in self.state_tables.borrow_mut().iter_mut() {
+            *list = renumber_states(list, &numbering);
+        }
+        let mut by_number: Vec<usize> = (0..n).collect();
+        by_number.sort_by_key(|&old| numbering[old]);
+        let names: Vec<String> = by_number
+            .into_iter()
+            .map(|old| {
                 let name = self.new_part();
-                self.push_part(&name, c.finish());
+                self.push_part(&name, texts[old].take().unwrap_or_default());
                 name
             })
             .collect();
@@ -3222,6 +3252,7 @@ impl<'a> Gen<'a> {
 
     /// Emit a run of statements with no dissolved frame into state `at`.
     fn flat_run(&self, st: &mut [CodeWriter], pending: &mut [bool], at: usize, stmts: &[Stmt]) {
+        self.emitting_state.set(at as u32);
         let free = self.emit_body(&mut st[at], stmts, pending[at]);
         if !free.is_empty() {
             pending[at] = true;
@@ -3556,6 +3587,65 @@ fn ret_slot_ty(results: &[ValType]) -> String {
         [t] => jtype(*t).to_string(),
         _ => "Object[]".to_string(),
     }
+}
+
+/// A state number as emitted before the dispatch is numbered (`renumber_states`).
+fn state_token(state: u32) -> String {
+    format!("@S{state}@")
+}
+
+/// Replace every `state_token` in `text` with the state's number in `numbering`.
+fn renumber_states(text: &str, numbering: &[u32]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("@S") {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at + 2..];
+        let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
+        if digits > 0 && tail[digits..].starts_with('@') {
+            let old: usize = tail[..digits].parse().expect("ASCII digits parse");
+            out.push_str(&numbering[old].to_string());
+            rest = &tail[digits + 1..];
+        } else {
+            out.push_str("@S");
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Number the `n` states of a dispatch level by level from state 0.
+/// First come the states it passes control to, then the states those pass control to, and so on.
+/// States that pass control to each other then get close numbers, and so share a switch group.
+/// An interpreter loop's dispatch state and its handlers land in one group that way.
+/// Returns the new number of each state; state 0 keeps 0, since the dispatch starts there.
+fn dispatch_order(n: usize, edges: &[(u32, u32)]) -> Vec<u32> {
+    let mut next: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for &(from, to) in edges {
+        next[from as usize].push(to as usize);
+    }
+    let mut numbering = vec![u32::MAX; n];
+    let mut queue = std::collections::VecDeque::new();
+    let mut count = 0u32;
+    for root in 0..n {
+        if numbering[root] != u32::MAX {
+            continue;
+        }
+        numbering[root] = count;
+        count += 1;
+        queue.push_back(root);
+        while let Some(s) = queue.pop_front() {
+            for &t in &next[s] {
+                if numbering[t] == u32::MAX {
+                    numbering[t] = count;
+                    count += 1;
+                    queue.push_back(t);
+                }
+            }
+        }
+    }
+    numbering
 }
 
 /// The initial value of the result register: the value type's zero.
@@ -4022,6 +4112,20 @@ mod split {
             src.contains("if (f.br != 0) break;"),
             "no exit after a group:\n{src}"
         );
+    }
+
+    #[test]
+    fn states_are_numbered_in_breadth_first_order_of_their_transitions() {
+        // 0 goes to 3 and 1, 3 goes to 2; state 4 is unreachable and comes last.
+        let edges = [(0, 3), (0, 1), (3, 2)];
+        assert_eq!(dispatch_order(5, &edges), vec![0, 2, 3, 1, 4]);
+    }
+
+    #[test]
+    fn renumbering_rewrites_only_state_tokens() {
+        let text = "@SuppressWarnings f.state = @S3@; Rt.int_table(\"@S1@,@S0@\")";
+        let out = renumber_states(text, &[5, 6, 7, 8]);
+        assert_eq!(out, "@SuppressWarnings f.state = 8; Rt.int_table(\"6,5\")");
     }
 
     #[test]
