@@ -344,18 +344,6 @@ except Wasm3Rt.Exit:
     pass
 "#;
 
-const CODON_CPYTHON_GLUE: &str = r#"_pre = Dict[str, str]()
-_pre["/lib"] = "{cache}/cpython-lib/lib"
-_env = Dict[str, str]()
-_env["PYTHONHOME"] = "/"
-_env["PYTHONPATH"] = "/lib/python3.14"
-_i = Cpython(Dict[str, Dict[str, CpythonRt.Extern]](), ["python", "-c", "print('hello from cpython', 6 * 7)"], _env, _pre)
-try:
-    _i.exports["_start"].fn.invoke(List[CpythonRt.Val]())
-except CpythonRt.Exit:
-    pass
-"#;
-
 const CODON_CRUBY_GLUE: &str = r#"_pre = Dict[str, str]()
 _pre["/usr"] = "{cache}/ruby-lib/usr"
 _i = Cruby(Dict[str, Dict[str, CrubyRt.Extern]](), ["ruby", "-e", "puts \"hello from cruby #{6*7}\""], Dict[str, str](), _pre)
@@ -894,7 +882,6 @@ dewasm_test_helper::qjs_file_io_e2e!(Codon, CODON_QJS_FILE_IO_GLUE, ultra);
 dewasm_test_helper::sqlite3_shell_dbfile_e2e!(Codon, CODON_SQLITE3_SHELL_GLUE, ultra);
 // The giant category of the same criterion: these builds are far past the slow category's budget.
 dewasm_test_helper::rg_search_e2e!(Codon, CODON_RG_SEARCH_GLUE, ultra);
-dewasm_test_helper::cpython_hello_e2e!(Codon, CODON_CPYTHON_GLUE, ultra);
 dewasm_test_helper::cruby_hello_e2e!(Codon, CODON_CRUBY_GLUE, ultra);
 // The `ultra` category on every backend that runs it.
 // That is issue #126's memory criterion for the host-compile of a CRuby-class artifact.

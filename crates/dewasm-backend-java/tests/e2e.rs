@@ -414,17 +414,6 @@ const JAVA_WASM3_GLUE: &str = r#"public class Main {
 "#;
 
 /// The interpreter standard library trees mount from the app cache ({cache}), never copied.
-const JAVA_CPYTHON_HELLO_GLUE: &str = r#"public class Main {
-    public static void main(String[] a) throws Exception {
-        Cpython inst = new Cpython(null, new String[]{"python", "-c", "print('hello from cpython', 6 * 7)"}, new String[]{"PYTHONHOME=/", "PYTHONPATH=/lib/python3.14"}, java.util.Map.of("/lib", "{cache}/cpython-lib/lib"));
-        try {
-            ((Cpython.Rt.Fn) inst.Exports.get("_start")).invoke(new Object[]{});
-        } catch (Cpython.Rt.Exit e) {
-        }
-    }
-}
-"#;
-
 const JAVA_CRUBY_HELLO_GLUE: &str = r#"public class Main {
     public static void main(String[] a) throws Exception {
         Cruby inst = new Cruby(null, new String[]{"ruby", "-e", "puts \"hello from cruby #{6*7}\""}, null, java.util.Map.of("/usr", "{cache}/ruby-lib/usr"));
@@ -1009,7 +998,6 @@ dewasm_test_helper::rg_search_e2e!(Java, JAVA_RG_SEARCH_GLUE);
 // The other is to spread fillers of the `funcref` table over `ElemF{c}` classes.
 // CRuby's 8737-entry table saturated one 65535-entry pool.
 // `ultra`: the giant `javac` builds cost both wall time and `javac` heap.
-dewasm_test_helper::cpython_hello_e2e!(Java, JAVA_CPYTHON_HELLO_GLUE, ultra);
 dewasm_test_helper::cruby_hello_e2e!(Java, JAVA_CRUBY_HELLO_GLUE, ultra);
 dewasm_test_helper::cruby_packed_hello_e2e!(Java, ultra);
 // Slow, like the other file system app cases.

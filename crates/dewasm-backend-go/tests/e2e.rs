@@ -459,20 +459,6 @@ const GO_WASM3_GLUE: &str = r#"func RunTest() {
 }
 "#;
 
-const GO_CPYTHON_GLUE: &str = r#"func RunTest() {
-	inst := NewCpython(nil, []string{"python", "-c", "print('hello from cpython', 6 * 7)"}, []string{"PYTHONHOME=/", "PYTHONPATH=/lib/python3.14"}, map[string]string{"/lib": "{cache}/cpython-lib/lib"})
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(*rtExit); ok {
-				return
-			}
-			panic(r)
-		}
-	}()
-	inst.Exports["_start"].(func())()
-}
-"#;
-
 const GO_CRUBY_GLUE: &str = r#"func RunTest() {
 	inst := NewCruby(nil, []string{"ruby", "-e", "puts \"hello from cruby #{6*7}\""}, nil, map[string]string{"/usr": "{cache}/ruby-lib/usr"})
 	defer func() {
@@ -1058,7 +1044,6 @@ dewasm_test_helper::gzip_e2e!(Go);
 dewasm_test_helper::qjs_file_io_e2e!(Go, GO_QJS_FILE_IO_GLUE, ultra);
 dewasm_test_helper::sqlite3_shell_dbfile_e2e!(Go, GO_SQLITE3_SHELL_GLUE);
 dewasm_test_helper::rg_search_e2e!(Go, GO_RG_SEARCH_GLUE, ultra);
-dewasm_test_helper::cpython_hello_e2e!(Go, GO_CPYTHON_GLUE, ultra);
 // `ultra`: the CRuby wasm's `go build` is the longest in the suite.
 // Wall time is the cost, not whether it can be done.
 // The `wasi-vfs`-packed variant is the same interpreter plus an embedded standard library.

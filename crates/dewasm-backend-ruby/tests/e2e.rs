@@ -231,13 +231,6 @@ rescue Rg::Rt::Exit
 end
 "#;
 
-const RUBY_CPYTHON_GLUE: &str = r#"inst = Cpython.new({}, args: ["python", "-c", "print('hello from cpython', 6 * 7)"], env: {"PYTHONHOME" => "/", "PYTHONPATH" => "/lib/python3.14"}, preopens: {"/lib" => "{cache}/cpython-lib/lib"})
-begin
-  inst.invoke("_start")
-rescue Cpython::Rt::Exit
-end
-"#;
-
 const RUBY_CRUBY_GLUE: &str = r#"inst = Cruby.new({}, args: ["ruby", "-e", "puts \"hello from cruby #{6*7}\""], env: {}, preopens: {"/usr" => "{cache}/ruby-lib/usr"})
 begin
   inst.invoke("_start")
@@ -669,7 +662,6 @@ dewasm_test_helper::gzip_e2e!(Ruby);
 dewasm_test_helper::qjs_file_io_e2e!(Ruby, RUBY_QJS_FILE_IO_GLUE);
 dewasm_test_helper::sqlite3_shell_dbfile_e2e!(Ruby, RUBY_SQLITE3_SHELL_GLUE);
 dewasm_test_helper::rg_search_e2e!(Ruby, RUBY_RG_SEARCH_GLUE);
-dewasm_test_helper::cpython_hello_e2e!(Ruby, RUBY_CPYTHON_GLUE);
 dewasm_test_helper::cruby_hello_e2e!(Ruby, RUBY_CRUBY_GLUE);
 dewasm_test_helper::cruby_packed_hello_e2e!(Ruby);
 // Slow, like the other file system app cases.

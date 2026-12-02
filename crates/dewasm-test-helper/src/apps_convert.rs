@@ -6,7 +6,6 @@
 //! The execution e2e suites feed the emitter only some pairs.
 //! Those suites are `apps`, `apps_fs`, `apps_capi`, and `doom`.
 //! Those are the (backend × app) pairs a backend also *runs*.
-//! CRuby is only converted under Go, and CPython only under Java.
 //! The whole file system family never reaches the Bash emitter.
 //! This suite closes that gap: every backend converts every app, whether or not it runs it.
 //! A conversion regression on an un-run pair now fails a fast, deterministic test.
@@ -44,8 +43,8 @@ struct AppConvert {
     /// Heavy: conversion under the `dev` profile exceeds ~2 s on every backend.
     /// That measurably slows the fast test.
     /// So the trial is `#[ignore]`d unless the backend crate's `slow_test` feature is on.
-    /// Measured, not guessed: only the three giant artifacts cross the line.
-    /// Those are `ruby` (~7-13 s), `cpython` (~2.6-5 s), and the 25 MB `zeroperl`.
+    /// Measured, not guessed: only two giant artifacts cross the line.
+    /// Those are `ruby` (~7-13 s) and the 25 MB `zeroperl`.
     /// `zeroperl` is Perl 5.42 and takes ~4-5 s on Ruby and Python.
     /// The next-slowest, `rg`, stays ~1.1-2.1 s, in the same cluster as the SQLite cases.
     /// It is left in the fast test.
@@ -68,12 +67,6 @@ const MANIFEST: &[AppConvert] = &[
         stem: "cowsay",
         mode: Mode::Standalone,
         heavy: false,
-        requires: None,
-    },
-    AppConvert {
-        stem: "cpython",
-        mode: Mode::Standalone,
-        heavy: true,
         requires: None,
     },
     AppConvert {

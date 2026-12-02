@@ -36,7 +36,7 @@ pub use apps_capi::{
 };
 pub use apps_convert::{apps_convert_main, apps_convert_trials};
 pub use apps_fs::{
-    run_fs_app_case, FsAppCase, FsRun, Stage, CPYTHON_HELLO, CRUBY_HELLO, QJS_FILE_IO, RG_SEARCH,
+    run_fs_app_case, FsAppCase, FsRun, Stage, CRUBY_HELLO, QJS_FILE_IO, RG_SEARCH,
     SQLITE3_SHELL_DBFILE, TOYWASM_COWSAY, WASM3_COWSAY,
 };
 pub use backend::{
@@ -716,23 +716,6 @@ macro_rules! rg_search_e2e {
             #[test]
             fn rg_search() {
                 $crate::run_fs_app_case(&$lang, &$crate::RG_SEARCH, $glue);
-            }
-        }
-    };
-}
-
-/// See [`qjs_file_io_e2e!`].
-/// Runs [`CPYTHON_HELLO`](crate::CPYTHON_HELLO).
-#[macro_export]
-macro_rules! cpython_hello_e2e {
-    ($lang:expr, $glue:expr) => {
-        $crate::cpython_hello_e2e!($lang, $glue, slow);
-    };
-    ($lang:expr, $glue:expr, $speed:tt) => {
-        $crate::test_speed! { $speed,
-            #[test]
-            fn cpython_hello() {
-                $crate::run_fs_app_case(&$lang, &$crate::CPYTHON_HELLO, $glue);
             }
         }
     };

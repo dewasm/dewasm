@@ -67,6 +67,8 @@ The `wasmtime_test` suite revalidates it against a live engine.
   So this would mean building CPython from source with the library linked in.
   That rebuilds an interpreter we deliberately consume prebuilt.
   It is out of proportion to the coverage gained (decided against in issue #123).
+  *Changed 2026-12-02: the prebuilt CPython left the cache.*
+  *`cpython-sdk` now builds CPython from source as a library, not linked against `libwasi_vfs.a`.*
 
 ## Consequences
 

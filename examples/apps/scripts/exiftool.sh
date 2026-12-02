@@ -12,7 +12,7 @@
 # So no module tree is fetched or preopened here.
 # We fetch that flattened script from a fixed commit and install it as a non-wasm cache tree.
 # It lands at `cache/exiftool-lib/`.
-# That is the `-lib` convention CPython and CRuby use for their standard library trees.
+# That is the `-lib` convention CRuby uses for its standard library tree.
 # There is no new wasm artifact.
 # The `exiftool` e2e case preopens this script next to the input image.
 # It drives the script through the same embedding C API on the already-cached cache/zeroperl.wasm.

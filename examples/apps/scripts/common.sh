@@ -223,7 +223,7 @@ archive_extract_tree() {
 }
 
 # `fetch_runtime_with_stdlib <name> <url> <sha256> <wasm_inner> <tree_inner> [strip]`
-# The prebuilt language-runtime pattern (CPython, CRuby) uses an archive with a fixed checksum.
+# The prebuilt language-runtime pattern (CRuby) uses an archive with a fixed checksum.
 # From it we take the interpreter binary (`<wasm_inner>` -> `cache/<name>.wasm`).
 # We also take the standard library tree it reads at start.
 # That is `<tree_inner>`, minus `<strip>` leading components -> `cache/<name>-lib/`.
