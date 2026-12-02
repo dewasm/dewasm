@@ -3044,20 +3044,34 @@ impl<'a> Gen<'a> {
                 name
             })
             .collect();
-        let br = self.br();
         w.line("while (true) {");
         w.indent();
-        self.state_switch(w, &names, 0, n);
-        w.line(format!("if ({br} != {STATE_JUMP}) break;"));
-        w.line(format!("{br} = 0;"));
+        let direct = self.state_switch(w, &names, 0, n);
+        self.dispatch_epilogue(w, direct, "break");
         w.dedent();
         w.line("}");
+    }
+
+    /// The end of one dispatch round: `exit` the loop unless control goes on to another state.
+    /// A state leaves `STATE_JUMP` to go on.
+    /// A nested switch method has already cleared it once its next state lies outside its range.
+    fn dispatch_epilogue(&self, w: &mut CodeWriter, direct: bool, exit: &str) {
+        let br = self.br();
+        if direct {
+            w.line(format!("if ({br} != {STATE_JUMP}) {exit};"));
+            w.line(format!("{br} = 0;"));
+        } else {
+            w.line(format!("if ({br} != 0) {exit};"));
+        }
     }
 
     /// A `switch` over `f.state` calling the part method of each state in `lo..hi`.
     /// Over `DISPATCH_FANOUT` states it switches over the high bits into nested switch methods.
     /// `lo` is then a multiple of the group size, so each group is one value of those bits.
-    fn state_switch(&self, w: &mut CodeWriter, names: &[String], lo: usize, hi: usize) {
+    /// A nested switch method loops while the next state stays in its range.
+    /// So a transition inside one group costs no call to the switch method.
+    /// Returns whether the cases call the states directly.
+    fn state_switch(&self, w: &mut CodeWriter, names: &[String], lo: usize, hi: usize) -> bool {
         let args = if self.partitioned.get() {
             "inst, f"
         } else {
@@ -3075,20 +3089,26 @@ impl<'a> Gen<'a> {
                 w.line(format!("case {}: {name}({args}); break;", lo + k));
             }
             w.line("}");
-            return;
+            return true;
         }
         w.line(format!("switch (f.state >>> {shift}) {{"));
         let mut start = lo;
         while start < hi {
             let end = (start + group).min(hi);
             let mut sub = CodeWriter::new("\t");
-            self.state_switch(&mut sub, names, start, end);
+            sub.line("do {");
+            sub.indent();
+            let direct = self.state_switch(&mut sub, names, start, end);
+            self.dispatch_epilogue(&mut sub, direct, "return");
+            sub.dedent();
+            sub.line(format!("}} while (f.state >= {start} && f.state < {end});"));
             let name = self.new_part();
             self.push_part(&name, sub.finish());
             w.line(format!("case {}: {name}({args}); break;", start >> shift));
             start = end;
         }
         w.line("}");
+        false
     }
 
     /// Emit `stmts` into the state machine, splitting at each dissolved frame.
@@ -3984,6 +4004,23 @@ mod split {
         assert!(
             !src.contains("switch (f.l0)"),
             "the table still switches:\n{src}"
+        );
+    }
+
+    #[test]
+    fn a_large_machine_loops_inside_its_switch_methods() {
+        let src = convert(&split_tower(DISPATCH_FANOUT + 44));
+        assert!(
+            src.contains("switch (f.state >>> 8) {"),
+            "no nested dispatch:\n{src}"
+        );
+        assert!(
+            src.contains("} while (f.state >= 0 && f.state < 256);"),
+            "no group loop"
+        );
+        assert!(
+            src.contains("if (f.br != 0) break;"),
+            "no exit after a group:\n{src}"
         );
     }
 
