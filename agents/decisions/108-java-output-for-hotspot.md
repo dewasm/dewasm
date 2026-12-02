@@ -38,6 +38,12 @@ A method stays under 8000 bytes, not just under the 64 KB limit of the class fil
   So the guards skip the rest of the state, across part methods, as they skip after a return.
   The loop leaves on any other value: `-1` is the return.
   Over 256 states, the `switch` dispatches on the high bits into nested `switch` methods.
+  Such a method loops while the next state stays in its range, so it is called once per visit.
+- **States are numbered in breadth-first order of their transitions from state 0.**
+  States that pass control to each other then share a group of 256.
+  In source order, the two hottest states of the converted unkernel sat in different groups.
+  Those are the fetch of a guest instruction and its default handler.
+  So 39% of all transitions left a group, each through a method return and a call.
 - **A `br_table` over dispatch states looks the state up in a table.**
   It applies when every target is a state and moves no value.
   An interpreter loop then makes one indirect jump per instruction instead of two.
@@ -62,21 +68,29 @@ The sqlite3 script with 400,000 rows, measured after each change:
 | Deep crossings dispatch by state | 1.64 s | 0.26 s |
 | State tables | 1.60 s | 0.25 s |
 | Typed `call_indirect` | 1.57 s | 0.25 s |
+| Groups that loop, breadth-first numbering | 1.56 s | 0.25 s |
 
 `cargo xtask record-speed dewasm-java`, one run before and one after, JDK 25, arm64-darwin:
 
 | Workload | Before | After | Change |
 | --- | --- | --- | --- |
-| `app/sqlite3_query` | 2245.7 ms | 794.4 ms | -64.6% |
-| `app/sqlite3_mod_query` | 2171.2 ms | 911.7 ms | -58.0% |
-| `wat/call_indirect` | 47.8 ns | 21.6 ns | -54.8% |
-| `wat/mem_narrow` | 4.4 ns | 3.0 ns | -31.4% |
-| `c/wordcount` | 3.4 ns | 2.9 ns | -13.5% |
-| `c/sha256` | 568.2 ns | 492.5 ns | -13.3% |
-| Geometric mean of 22 | | | -15.0% |
+| `app/sqlite3_query` | 2245.7 ms | 782.1 ms | -65.2% |
+| `app/sqlite3_mod_query` | 2171.2 ms | 902.8 ms | -58.4% |
+| `wat/call_indirect` | 47.8 ns | 20.7 ns | -56.6% |
+| `wat/mem_narrow` | 4.4 ns | 2.9 ns | -33.5% |
+| `c/wordcount` | 3.4 ns | 2.7 ns | -21.0% |
+| `c/sha256` | 568.2 ns | 511.1 ns | -10.0% |
+| Geometric mean of 22 | | | -15.7% |
 
-Every other workload moved by less than 5.3%.
-`app/cowsay` read +4.0%, but its median of 10 alternating runs went from 87 to 85.5 ms.
+Every other workload moved by less than 9%.
+`app/cowsay` and `app/minigzip` read +2.1%; a median of 10 alternating runs showed neither slower.
+
+The interpreter loop of the converted unkernel (`kwemu`, aarch64 in Zig) gains most from the dispatch:
+
+| Guest workload, median of 3 | Decision 30 | Split changes | Groups that loop | Numbering |
+| --- | --- | --- | --- | --- |
+| Shell loop, 20,000 iterations | 42.75 s | 10.3 s | 8.9 s | 7.5 s |
+| `gzip` of 4 MiB | 23.72 s | 5.0 s | 4.6 s | 4.2 s |
 
 ## Rejected alternatives
 
@@ -91,6 +105,7 @@ Every other workload moved by less than 5.3%.
 - **One `switch` of up to 512 states.**
   It lets C2 inline the small states into the dispatch loop, which shortens a long run.
   The converted unkernel ran a guest loop in 9.4 s instead of 10.3 s.
+  The groups that loop reach 8.9 s with no such cost.
   But C2 compiles a case it has not seen as an uncommon trap.
   A new case then recompiles the whole method.
   For sqlite3 that meant 5662 bytes, and the 100,000-row script went from 0.83 to 0.96 s.
@@ -108,5 +123,5 @@ Every other workload moved by less than 5.3%.
 - Negative: a split function holds more methods, one per state on top of its parts.
   `sqlite3VdbeExec` went from 376 part methods to 480.
 - Carry-over: imports and exports still pass `Object[]`, so their arguments are boxed.
-  An interpreter loop still pays a method return, a `switch` and a call per state transition.
-  The 512-state `switch` above is the measured option for that, against a later first answer.
+  An interpreter loop still pays a `switch` and a call per state transition inside a group.
+  The converted unkernel runs its guest 2.6 times slower than the Go output, against 15 times before.
