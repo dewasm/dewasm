@@ -2,7 +2,7 @@
 
 Status: **Accepted, 2026-08-03.**
 Implemented in the `flat` module of [`crates/dewasm-backend-ruby/src/lib.rs`](../../crates/dewasm-backend-ruby/src/lib.rs).
-Replaces [decision 42](42-ruby-label-variable-chain.md)'s cross-frame relay protocol, which no longer runs on any path.
+Replaces [decision 42](42-ruby-label-variable-chain.md)'s cross-frame relay protocol for deep crossings.
 Decision 42's lean frame shapes and depth-1 fast path stand.
 They remain the lowering for every function with no crossed frame, 45% of `sqlite3-shell`'s.
 State merging is deliberately not included; see Consequences.

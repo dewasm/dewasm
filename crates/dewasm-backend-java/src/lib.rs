@@ -316,8 +316,6 @@ impl Backend for JavaBackend {
             // Traps stay uncatchable.
             Feature::ExceptionHandling => SupportStatus::Supported,
             // A trampoline with a body/entry split.
-            // The body's result register holds the result or the thunk, so it is typed `Object`.
-            // Multi-value results already use that shape.
             Feature::TailCall => SupportStatus::Supported,
             _ => SupportStatus::Unsupported,
         }

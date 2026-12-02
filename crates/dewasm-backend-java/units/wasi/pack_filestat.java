@@ -4,8 +4,6 @@
 // `atim`/`mtim`/`ctim` are each a u64, in nanoseconds.
 // `dev`/`ino`/`nlink` come from the "unix:*" attribute view.
 // That view needs platform support (macOS/Linux).
-// The times all use the portable `lastModifiedTime` (Java exposes no accurate `atim`/`ctim`).
-// That is enough for the guests we target.
 // `follow` selects `stat` or `lstat`.
 byte[] pack_filestat(java.nio.file.Path p, boolean follow) throws java.io.IOException {
     java.nio.file.LinkOption[] opts = follow
