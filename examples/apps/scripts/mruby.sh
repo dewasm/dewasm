@@ -2,7 +2,7 @@
 # shellcheck source-path=SCRIPTDIR
 # shellcheck source=common.sh
 
-# mruby: built with `wasi-sdk` from the 3.4.0 release source, a fixed version.
+# mruby: built with `wasi-sdk` from the 4.1.0 release source, a fixed version.
 # The build is mruby's own `rake` build (`src/mruby_build_config.rb`).
 #
 # This app exists to exercise the wasm exception-handling proposal.
@@ -35,9 +35,14 @@
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-MRUBY_URL="https://github.com/mruby/mruby/archive/refs/tags/3.4.0.tar.gz"
-MRUBY_SHA256="183711c7a26d932b5342e64860d16953f1cc6518d07b2c30a02937fb362563f8"
-MRUBY_DIR="mruby-3.4.0"
+MRUBY_URL="https://github.com/mruby/mruby/archive/refs/tags/4.1.0.tar.gz"
+MRUBY_SHA256="4785adffb6d77ef14d3a4ae443e91304e751c1d4bb02d84ee5ff134635fac6e2"
+MRUBY_DIR="mruby-4.1.0"
+# The compiler of `mruby` 4 is Prism, a Git submodule the source archive leaves out.
+# This is the commit `mrbgems/mruby-compiler/lib/prism` names at that tag: Prism 1.9.0.
+PRISM_COMMIT="c0e37816e97e23e92524a4070e1b99a4025bc63f"
+PRISM_URL="https://github.com/ruby/prism/archive/$PRISM_COMMIT.tar.gz"
+PRISM_SHA256="1d90fcd65f78c361d8fb1f9a835611e3f48c1816471feed6764204f037f73383"
 
 MRUBY_GEMS=(
   mruby-sprintf mruby-math mruby-string-ext mruby-array-ext mruby-enum-ext
@@ -45,9 +50,9 @@ MRUBY_GEMS=(
   mruby-error mruby-metaprog mruby-pack mruby-random mruby-time
 )
 
-# The stamp covers the source checksum, the gem list, and the toolchain token.
+# The stamp covers the source checksums, the gem list, and the toolchain token.
 # So changing any retriggers the build.
-mruby_key="$MRUBY_SHA256 gems:${MRUBY_GEMS[*]} $(wasi_sdk_stamp)"
+mruby_key="$MRUBY_SHA256 prism:$PRISM_SHA256 gems:${MRUBY_GEMS[*]} $(wasi_sdk_stamp)"
 mruby_stamp="cache/mruby.src-sha256"
 if is_cached "$mruby_stamp" "$mruby_key" cache/mruby.wasm; then
   echo "mruby: cached"
@@ -68,6 +73,9 @@ echo "mruby: fetching $MRUBY_URL"
 new_tmpdir
 fetch_verified "$MRUBY_URL" "$MRUBY_SHA256" "$tmp/mruby.tar.gz"
 tar xzf "$tmp/mruby.tar.gz" -C "$tmp"
+echo "mruby: fetching $PRISM_URL"
+fetch_verified "$PRISM_URL" "$PRISM_SHA256" "$tmp/prism.tar.gz"
+tar xzf "$tmp/prism.tar.gz" -C "$tmp/$MRUBY_DIR/mrbgems/mruby-compiler/lib/prism" --strip-components 1
 
 MRUBY_EH_FLAGS=(-mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=false)
 

@@ -31,7 +31,6 @@ MRuby::Build.new do |conf|
   conf.toolchain
   conf.build_mrbc_exec
   conf.disable_libmruby
-  conf.disable_presym
 end
 
 MRuby::CrossBuild.new('wasm32-wasi') do |conf|

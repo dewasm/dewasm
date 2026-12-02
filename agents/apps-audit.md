@@ -34,7 +34,7 @@ The entry then records that evidence so the investigation is not repeated.
 | CPython 3.14.10 as a library (`cpython-sdk`) | `wasi-sdk` build in `setup.sh` from the source release at a fixed version | none in the reactor the `pygments.rb` recipe links from it (it carries the features `wasi-sdk` 34 emits by default: bulk memory, sign extension, nontrapping conversions, mutable globals, multi-value, reference-types *encoding only*¹) | ✅ in scope (a build input, not a module: the Rails example's `pygments.rb` reactor¹⁷) |
 | CRuby 3.4 (ruby.wasm 2.10.1) | fixed version in `setup.sh` | none | ✅ in scope (shipping, **executes on every backend**⁵) |
 | CRuby 3.4 packed with `wasi-vfs` | derived in-cache by `setup.sh`¹³ | none (audited 2026-08-04) | ✅ in scope (shipping, **executes on every backend**¹³) |
-| `mruby` 3.4.0 | `wasi-sdk` build in `setup.sh` from a source release at a fixed version | **exception-handling** (accepted input¹⁴), reference-types *encoding only*¹ | ✅ in scope (shipping, **executes on every backend but Bash**¹⁴) |
+| `mruby` 4.1.0 | `wasi-sdk` build in `setup.sh` from a source release at a fixed version | **exception-handling** (accepted input¹⁴), reference-types *encoding only*¹ | ✅ in scope (shipping, **executes on every backend but Bash**¹⁴) |
 | Pandoc | see below | **`simd`** | ⛔ deferred |
 | `zeroperl` (Perl 5.42) | [`6over3/zeroperl`](https://github.com/6over3/zeroperl) via the `@6over3/zeroperl-ts` `npm` package at a fixed version in `scripts/zeroperl.sh` | none | ✅ in scope (shipping, **executes on every backend**¹²) |
 | LightningCSS | see below | unaudited (unverified fork build) | ⛔ deferred |
@@ -359,7 +359,9 @@ But the speed categories still vary by backend.
 On Python the constraint is host memory rather than the clock.
 
 ¹⁴ **`mruby` (audited 2026-08-14).**
-`mruby` built from the source tarball of version 3.4.0 with `wasi-sdk` Clang for wasm32-wasip1.
+`mruby` built from the source tarball of version 4.1.0 with `wasi-sdk` Clang for wasm32-wasip1.
+Its compiler is Prism, a Git submodule the tarball leaves out.
+So `setup.sh` also fetches Prism at the commit that tag names.
 `setjmp`/`longjmp` lowers onto the final exception-handling proposal (`-mllvm -wasm-enable-sjlj`).
 So this is the app that exercises `try_table`/`throw` end to end.
 Exception handling is accepted input lowered per backend.
