@@ -455,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "dewasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -474,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "dewasm-backend"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-core",
@@ -482,7 +482,7 @@ dependencies = [
 
 [[package]]
 name = "dewasm-backend-bash"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-backend",
@@ -495,7 +495,7 @@ dependencies = [
 
 [[package]]
 name = "dewasm-backend-codon"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-backend",
@@ -508,7 +508,7 @@ dependencies = [
 
 [[package]]
 name = "dewasm-backend-go"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-backend",
@@ -521,7 +521,7 @@ dependencies = [
 
 [[package]]
 name = "dewasm-backend-java"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-backend",
@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "dewasm-backend-perl"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-backend",
@@ -547,7 +547,7 @@ dependencies = [
 
 [[package]]
 name = "dewasm-backend-python"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-backend",
@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "dewasm-backend-ruby"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-backend",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "dewasm-backend-spinel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-backend",
@@ -587,7 +587,7 @@ dependencies = [
 
 [[package]]
 name = "dewasm-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "gimli 0.34.0",
@@ -597,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "dewasm-test-helper"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-backend",
@@ -2257,7 +2257,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "xtask-feature-audit",
@@ -2269,7 +2269,7 @@ dependencies = [
 
 [[package]]
 name = "xtask-feature-audit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "wasmparser",
@@ -2277,7 +2277,7 @@ dependencies = [
 
 [[package]]
 name = "xtask-records"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-backend",
@@ -2297,7 +2297,7 @@ dependencies = [
 
 [[package]]
 name = "xtask-snapshot"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-backend",
@@ -2309,7 +2309,7 @@ dependencies = [
 
 [[package]]
 name = "xtask-support-docs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-backend",
@@ -2326,7 +2326,7 @@ dependencies = [
 
 [[package]]
 name = "xtask-text-check"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "pulldown-cmark",
