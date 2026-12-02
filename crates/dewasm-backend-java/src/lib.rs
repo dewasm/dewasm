@@ -110,7 +110,16 @@ struct Sig {
     key: String,
     params: Vec<ValType>,
     results: Vec<ValType>,
+    /// The defined functions of this type that table entries hold, listed by id.
+    /// An entry is a `Fn{k}` holding the id, and `Fn{k}.call` switches on it.
+    funcs: Vec<u32>,
+    ids: HashMap<u32, usize>,
 }
+
+/// The most functions one `switch` of a `Fn{k}` class calls.
+/// A type with more entries spreads them over `Fn{k}c{j}` classes of this many.
+/// At about 12 bytes a case, each `switch` method stays under HotSpot's 8000-byte limit.
+const FN_CASES: usize = 512;
 
 /// A branch-register value reserved for "return from the function".
 /// It is distinct from any real label id, since those are small.
@@ -1845,18 +1854,43 @@ impl<'a> Gen<'a> {
             key,
             params: ty.params.clone(),
             results: ty.results.clone(),
+            funcs: Vec::new(),
+            ids: HashMap::new(),
         });
         Some(sigs.len() - 1)
     }
 
-    /// A defined function as a lambda of its type's interface.
-    fn typed_value(&self, func_idx: u32) -> String {
-        let n = self.module.func_type(func_idx).params.len();
-        let params = (0..n)
-            .map(|k| format!("__p{k}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!("({params}) -> {}", self.defined_call(func_idx, &params))
+    /// A defined function as an instance of its type's `Fn{k}` class, holding its id there.
+    /// One class serves every function of a type.
+    /// A lambda per function would make the JVM spin a class per entry when the table is built.
+    fn typed_value(&self, k: usize, func_idx: u32) -> String {
+        let id = {
+            let mut sigs = self.sigs.borrow_mut();
+            let sig = &mut sigs[k];
+            let next = sig.funcs.len();
+            let id = *sig.ids.entry(func_idx).or_insert(next);
+            if id == next {
+                sig.funcs.push(func_idx);
+            }
+            id
+        };
+        format!("new Fn{k}({}, {id})", self.self_arg())
+    }
+
+    /// The `switch` calling each function of `funcs` by its id, from `first` on.
+    /// Every case returns, so control past the `switch` means an id no entry holds.
+    fn fn_switch(&self, w: &mut CodeWriter, funcs: &[u32], first: usize, names: &str, void: bool) {
+        w.line("switch (id) {");
+        for (i, &func) in funcs.iter().enumerate() {
+            let call = self.defined_call(func, names);
+            if void {
+                w.line(format!("case {}: {call}; return;", first + i));
+            } else {
+                w.line(format!("case {}: return {call};", first + i));
+            }
+        }
+        w.line("}");
+        w.line("throw new IllegalStateException(\"no function \" + id);");
     }
 
     /// Each typed function type's interface and helpers.
@@ -1864,15 +1898,15 @@ impl<'a> Gen<'a> {
     /// That adapter is one lambda site for the whole type, not one per entry.
     /// `ci{k}` calls an entry, boxing only for an entry from another module or the host.
     fn emit_signatures(&self, w: &mut CodeWriter) {
-        for (
-            k,
-            Sig {
+        let sigs = self.sigs.borrow();
+        for (k, sig) in sigs.iter().enumerate() {
+            let Sig {
                 key,
                 params,
                 results,
-            },
-        ) in self.sigs.borrow().iter().enumerate()
-        {
+                funcs,
+                ..
+            } = sig;
             let ret = ret_slot_ty(results);
             let decls = params
                 .iter()
@@ -1931,7 +1965,77 @@ impl<'a> Gen<'a> {
             }
             w.dedent();
             w.line("}");
+            if !funcs.is_empty() {
+                self.emit_fn_class(w, k, &ret, &decls, &names, funcs);
+            }
         }
+    }
+
+    /// The `Fn{k}` class: the entries of type `k`, told apart by id.
+    fn emit_fn_class(
+        &self,
+        w: &mut CodeWriter,
+        k: usize,
+        ret: &str,
+        decls: &str,
+        names: &str,
+        funcs: &[u32],
+    ) {
+        let module = &self.type_name;
+        let void = ret == "void";
+        let sep = if names.is_empty() { "" } else { ", " };
+        // The calls reach the functions through the held instance.
+        self.elem_capture.set(true);
+        w.line("");
+        w.line(format!("static final class Fn{k} implements Sig{k} {{"));
+        w.indent();
+        w.line(format!("final {module} inst;"));
+        w.line("final int id;");
+        w.line("");
+        w.line(format!("Fn{k}({module} inst, int id) {{"));
+        w.line("\tthis.inst = inst;");
+        w.line("\tthis.id = id;");
+        w.line("}");
+        w.line("");
+        w.line(format!("public {ret} call({decls}) {{"));
+        w.indent();
+        if funcs.len() <= FN_CASES {
+            self.fn_switch(w, funcs, 0, names, void);
+        } else {
+            w.line(format!("switch (id / {FN_CASES}) {{"));
+            for j in 0..funcs.len().div_ceil(FN_CASES) {
+                let call = format!("Fn{k}c{j}.call(inst, id{sep}{names})");
+                if void {
+                    w.line(format!("case {j}: {call}; return;"));
+                } else {
+                    w.line(format!("case {j}: return {call};"));
+                }
+            }
+            w.line("}");
+            w.line("throw new IllegalStateException(\"no function \" + id);");
+        }
+        w.dedent();
+        w.line("}");
+        w.dedent();
+        w.line("}");
+        if funcs.len() > FN_CASES {
+            // Each chunk is its own class, so its calls fill its own constant pool.
+            for (j, chunk) in funcs.chunks(FN_CASES).enumerate() {
+                w.line("");
+                w.line(format!("static final class Fn{k}c{j} {{"));
+                w.indent();
+                w.line(format!(
+                    "static {ret} call({module} inst, int id{sep}{decls}) {{"
+                ));
+                w.indent();
+                self.fn_switch(w, chunk, j * FN_CASES, names, void);
+                w.dedent();
+                w.line("}");
+                w.dedent();
+                w.line("}");
+            }
+        }
+        self.elem_capture.set(false);
     }
 
     fn elem_item(&self, item: &ElemItem) -> String {
@@ -1948,7 +2052,7 @@ impl<'a> Gen<'a> {
                 let defined = *func_idx as usize >= self.module.imported_funcs.len();
                 if body.is_empty() && defined {
                     if let Some(k) = self.sig_index(self.module.func_type(*func_idx)) {
-                        return format!("ref{k}({})", self.typed_value(*func_idx));
+                        return format!("ref{k}({})", self.typed_value(k, *func_idx));
                     }
                 }
                 format!(
@@ -4255,9 +4359,37 @@ mod typed_calls {
             "the call is boxed:\n{src}"
         );
         assert!(
-            src.contains("ref0((__p0) -> f1(__p0))"),
+            src.contains("ref0(new Fn0(this, 0))"),
             "the entry is not typed:\n{src}"
         );
+    }
+
+    #[test]
+    fn many_entries_of_one_type_spread_over_chunk_classes() {
+        let n = FN_CASES + 88;
+        let funcs = (0..n)
+            .map(|i| format!("(func $f{i} (result i32) (i32.const {i}))"))
+            .collect::<String>();
+        let names = (0..n).map(|i| format!("$f{i} ")).collect::<String>();
+        let src = convert(&format!(
+            "(module (type $t (func (result i32))) {funcs} \
+             (table {n} funcref) (elem (i32.const 0) {names}) \
+             (func (export \"g\") (param i32) (result i32) \
+               (call_indirect (type $t) (local.get 0))))"
+        ));
+        assert!(
+            src.contains(&format!("switch (id / {FN_CASES}) {{")),
+            "no chunk dispatch"
+        );
+        assert!(
+            src.contains("static final class Fn0c1 {"),
+            "no second chunk class"
+        );
+        assert!(
+            src.contains(&format!("case {}: return", FN_CASES)),
+            "ids do not go on"
+        );
+        assert!(!src.contains("ref0(("), "an entry is still a lambda");
     }
 
     #[test]
