@@ -89,9 +89,11 @@ They are in `crates/dewasm-backend-bash/tests/e2e.rs`.
   Integer-only programs (`cowsay`, `minigzip`) run fine.
   Slower cases still are in the `ultra_slow_test` category, which is kept out of CI:
   - the interactive `qjs` REPL case on a pseudo-terminal;
-  - the large interpreter and reactor apps (CRuby, `zeroperl`);
   - the `toywasm` and `wasm3` cases, where a converted wasm interpreter runs a second wasm binary;
   - the DOOM and NES frame snapshots.
+
+  The Bash test suites do not run the CRuby and `zeroperl` apps, which are 24 MB to 46 MB of wasm.
+  One ExifTool run on `zeroperl` took about 84 minutes.
 - Every generated function ends with an explicit `return 0`.
   Otherwise a trailing arithmetic statement would make the function return status 1.
   The units lint checks this.

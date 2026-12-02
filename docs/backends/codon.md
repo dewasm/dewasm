@@ -97,6 +97,8 @@ The official support table: [`docs/support.md`](../support.md).
   `cowsay` end to end takes ~9 minutes as a release build and ~70 seconds as a debug build.
   The test suites compile to a content-addressed cache binary to pay each build once.
   They build debug throughout.
+  They do not run `ripgrep`, CRuby, or `zeroperl`, which are 18 MB to 46 MB of wasm.
+  In one run, their debug builds ran over 5 minutes without finishing, and free disk fell by 38 GB.
 - The output is a Codon dialect, not CPython-compatible Python.
   `UInt[N]`, `Ptr[byte]` and `@llvm` blocks do not run under `python3`.
 - A standalone program runs the guest on the native stack (8 MB main-thread default).

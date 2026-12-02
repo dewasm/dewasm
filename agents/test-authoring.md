@@ -94,8 +94,8 @@ The QuickJS REPL is covered separately, under a real pseudo-terminal (see below)
 Each backend supplies only a named glue string constant per case.
 The constant writes the class name, `argv`, environment, and preopen *guest* paths literally.
 The runtime host paths in it are substituted from `{scratch}`/`{cache}` placeholders.
-At present every backend calls every file system and C-API case.
-Some of them are in the `ultra` category.
+Most backends call every one of these cases, some in the `ultra` category.
+Spinel calls none of them, and Codon and Bash leave out the cases of the largest apps.
 
 The committed driver fixtures (the `.js` scripts) live in `examples/apps/fixtures/`.
 The file system app snapshots are still captured from `wasmtime`.
@@ -113,6 +113,10 @@ The comment gives the reason and, where there is one, the issue number.
 No case is lost this way: each `ultra` case runs at `slow` on at least one other backend.
 So CI still covers the case itself.
 What the token leaves out is that one backend's run of it.
+
+A case that cannot finish in a pre-release run is not called at all.
+On Codon, Bash, and Spinel, the `ultra` category holds apps up to `doom.wasm` (4.3 MB).
+The REASON comment at each missing callsite gives the measurement.
 
 ## The interactive REPL case under a pseudo-terminal (`qjs_repl_pty`)
 

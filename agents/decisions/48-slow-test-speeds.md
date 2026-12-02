@@ -36,6 +36,14 @@ Two explicit speed categories, named for what they test:
   It is observed, not estimated: a case is promoted on evidence from a real run.
   The speed category is chosen per callsite in each backend's `tests/e2e.rs`.
   So the same case can be `ultra` for Go (compiling a CPython-sized program) and `slow` for Java.
+  *Changed 2026-12-02: a case in `ultra` must also finish in a pre-release run.*
+  *A full `ultra` run that day took 85 minutes for the Bash e2e suite, about 84 of them in ExifTool.*
+  *On Codon, about 10 `codon build`s ran at once for over 5 minutes, and free disk fell by 38 GB.*
+  *That run was stopped by hand, so Codon's `ultra` had never run to the end.*
+  *So Codon drops the cases of the four largest apps, 18.3 MB to 46.4 MB of wasm.*
+  *Bash drops those of the three largest and keeps `ripgrep` at `slow`.*
+  *Their `ultra` category keeps the medium apps, as Spinel's does.*
+  *The other backends keep the cases.*
 
 Local speeds:
 
