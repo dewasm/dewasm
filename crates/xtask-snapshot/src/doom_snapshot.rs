@@ -3,8 +3,6 @@
 //! It writes the rendered frame to `examples/apps/snapshots/doom_frame.ppm`.
 //! `wasmtime` lives here, in development tooling, not in `dewasm-test-helper`.
 //! The per-backend comparison never needs an embedder, only the committed snapshot this produces.
-//! A PNG rendering of the same frame is emitted alongside it for people to view.
-//! The DOOM README shows it; only the PPM is the compared oracle.
 
 use anyhow::{ensure, Context, Result};
 use wasmtime::{Caller, Engine, Linker, Module, Store};
@@ -124,11 +122,8 @@ fn capture_frame(bytes: &[u8]) -> wasmtime::Result<(Vec<u8>, u32, u32)> {
     Ok((frame, w, h))
 }
 
-/// Recapture the DOOM framebuffer from the embedded Wasmtime.
-/// Return the compared P6-PPM bytes plus a PNG for people to view.
-///
-/// `update-snapshots` writes both; the per-backend test compares only the PPM.
-pub fn capture_doom_frame() -> Result<(Vec<u8>, Vec<u8>)> {
+/// Recapture the DOOM framebuffer from the embedded Wasmtime, as P6-PPM bytes.
+pub fn capture_doom_frame() -> Result<Vec<u8>> {
     let wasm_path = dewasm_test_helper::doom_wasm_path();
     let bytes = std::fs::read(&wasm_path).with_context(|| {
         format!(
@@ -159,27 +154,5 @@ pub fn capture_doom_frame() -> Result<(Vec<u8>, Vec<u8>)> {
         "captured frame looks degenerate ({distinct} distinct colors): check the tick count/clock"
     );
 
-    Ok((
-        dewasm_test_helper::frame_to_ppm(&frame, w, h),
-        frame_to_png(&frame, w, h)?,
-    ))
-}
-
-/// Encode a `B,G,R,A` framebuffer (row-major, alpha padding dropped) as an 8-bit RGB PNG.
-/// Settings are the crate defaults, kept fixed so regeneration is byte-stable.
-/// Capturing twice and diffing verified that.
-/// This PNG exists only for humans to view: no test compares it.
-fn frame_to_png(frame: &[u8], w: u32, h: u32) -> Result<Vec<u8>> {
-    let mut rgb = Vec::with_capacity((w * h * 3) as usize);
-    for px in frame.as_chunks::<4>().0 {
-        rgb.extend_from_slice(&[px[2], px[1], px[0]]);
-    }
-    let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, w, h);
-    encoder.set_color(png::ColorType::Rgb);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header()?;
-    writer.write_image_data(&rgb)?;
-    writer.finish()?;
-    Ok(out)
+    Ok(dewasm_test_helper::frame_to_ppm(&frame, w, h))
 }

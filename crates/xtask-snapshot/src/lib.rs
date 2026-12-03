@@ -34,7 +34,7 @@ pub use crate::wasi_run::main as test_wasi;
 
 /// `test-wasmtime-doom-frame`: writes the captured DOOM framebuffer to `stdout`.
 pub fn test_doom_frame() -> Result<()> {
-    write_stdout(&capture_doom_frame()?.0)
+    write_stdout(&capture_doom_frame()?)
 }
 
 /// Emit captured snapshot bytes on `stdout`, where the freshness suite reads them.
@@ -45,47 +45,37 @@ fn write_stdout(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// A capture closure's output: the `(path, bytes)` files to write for one target.
-/// Most targets yield one file.
-/// The DOOM frame yields two: the compared PPM plus a human-facing PNG of the same frame.
-type CapturedFiles = Vec<(PathBuf, Vec<u8>)>;
-
 /// One execution snapshot to regenerate.
 /// Its `label`, a path relative to the repository, is used for the substring filter.
-/// Its `capture` closure reruns the case and returns the files to write.
+/// Its `capture` closure reruns the case and returns the bytes to write at `path`.
 /// Capture fails loud on a missing cache or missing `wasmtime`.
 /// The underlying runners carry the exact set-up message.
 struct SnapshotTarget {
     label: String,
-    capture: Box<dyn Fn() -> Result<CapturedFiles>>,
+    path: PathBuf,
+    capture: Box<dyn Fn() -> Result<Vec<u8>>>,
 }
 
 /// Every execution snapshot `update-snapshots` regenerates.
 /// Those are the nine WASI-runner targets from `dewasm_test_helper::wasmtime_snapshots`.
 /// The DOOM frame is added here rather than in the helper crate.
 /// That crate then keeps no `wasmtime`-crate dependency.
-/// The frame target emits two files.
-/// One is the compared PPM (`doom_frame.ppm`).
-/// The other is a PNG of the same frame for people to view, never compared by a test.
 fn snapshot_targets() -> Vec<SnapshotTarget> {
     let mut targets: Vec<SnapshotTarget> =
         dewasm_test_helper::wasmtime_snapshots(&EmbeddedWasmtime)
             .into_iter()
             .map(|snap| SnapshotTarget {
                 label: snap.label,
+                path: snap.path,
                 // Wrap the fail-loud capture (it panics with a set-up message) in `Ok`.
                 // Every target then shares one `Result` signature.
-                capture: Box::new(move || Ok(vec![(snap.path.clone(), (snap.capture)())])),
+                capture: Box::new(move || Ok((snap.capture)())),
             })
             .collect();
     targets.push(SnapshotTarget {
         label: "examples/apps/snapshots/doom_frame.ppm".to_string(),
-        capture: Box::new(|| {
-            let ppm_path = dewasm_test_helper::doom_frame_snapshot_path();
-            let png_path = ppm_path.with_extension("png");
-            let (ppm, png) = capture_doom_frame()?;
-            Ok(vec![(ppm_path, ppm), (png_path, png)])
-        }),
+        path: dewasm_test_helper::doom_frame_snapshot_path(),
+        capture: Box::new(capture_doom_frame),
     });
     targets
 }
@@ -104,14 +94,13 @@ pub fn update_snapshots(mut args: impl Iterator<Item = String>) -> Result<()> {
                 continue;
             }
         }
-        for (path, bytes) in (target.capture)()? {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::write(&path, &bytes)?;
-            println!("wrote {} ({} bytes)", path.display(), bytes.len());
-            wrote += 1;
+        let bytes = (target.capture)()?;
+        if let Some(parent) = target.path.parent() {
+            std::fs::create_dir_all(parent)?;
         }
+        std::fs::write(&target.path, &bytes)?;
+        println!("wrote {} ({} bytes)", target.path.display(), bytes.len());
+        wrote += 1;
     }
     if wrote == 0 {
         match filter {

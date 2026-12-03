@@ -35,13 +35,6 @@ They cover framebuffer hand-off, a monotonic clock, WAD loading, save games, and
 Each frontend drives the exported `initGame`/`tickGame`/`reportKeyDown`/`reportKeyUp`.
 The wasm module is the portable artifact; only the host layer differs.
 
-![The deterministic DOOM frame snapshot](../apps/snapshots/doom_frame.png)
-
-*The frame that the framebuffer snapshot test checks.
-Under a fixed synthetic clock, the converted module renders these exact pixels on every backend.
-The Wasmtime oracle renders them too, so the frame doubles as a cross-backend conformance snapshot.
-The compared oracle is `doom_frame.ppm`; this PNG is the same frame for human eyes.*
-
 ## Run
 
 ```sh

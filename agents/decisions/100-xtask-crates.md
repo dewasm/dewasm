@@ -17,7 +17,7 @@ The commands differ in what they build on:
 
 | Command group | Heavy dependencies |
 | --- | --- |
-| `update-snapshots`, `test-wasmtime-*` | `wasmtime`, `wasmtime-wasi`, `png` |
+| `update-snapshots`, `test-wasmtime-*` | `wasmtime`, `wasmtime-wasi` |
 | `update-support-docs` | every backend |
 | `feature-audit` | `wasmparser` |
 | `record-*`, `render-*`, `migrate-records` | every backend, `serde` |

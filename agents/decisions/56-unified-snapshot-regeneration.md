@@ -8,8 +8,8 @@ The new ones are `capture_app_stdout`, `capture_gzip_compress`, and `capture_fs_
 The existing `capture_qjs_repl_transcript` is the fourth.
 The DOOM frame capture is folded in from `crates/xtask-snapshot/src/doom_snapshot.rs`.
 It runs on the embedded `wasmtime` crate.
-That capture also emits a `doom_frame.png` rendering of the same frame for a human to look at.
-No test compares the PNG.
+That capture also emitted a `doom_frame.png` rendering of the same frame, compared by no test.
+The rendering was removed on 2026-12-04, with the DOOM README image that showed it.
 All ten checked-in execution snapshots regenerate byte-identically from the clean tree.
 
 ## Context
@@ -73,10 +73,7 @@ Remove the two commands made for one snapshot each.
   It must never enter the test-helper crate's tree.
   `xtask-snapshot` folds that one target into the same loop as the nine registry targets.
   The helper crate stays free of the `wasmtime` crate.
-  That target writes two files.
-  One is the compared `doom_frame.ppm` oracle.
-  The other is a `doom_frame.png` rendering of the same frame for a human to look at (the DOOM README).
-  No test ever compares the PNG.
+  That target writes the compared `doom_frame.ppm` oracle.
 
 - **Optional substring filter, fail-loud.**
   No filter regenerates all ten.
