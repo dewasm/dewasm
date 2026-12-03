@@ -34,9 +34,12 @@ The game starts in about 3 seconds.
 Each character cell shows two pixels, one above the other, through the upper half block `▀`.
 The text color is the top pixel, and the background color is the bottom pixel.
 The pixels come from DOOM's native 320x200, every other pixel of the 640x400 framebuffer.
-They are fit to the columns and rows of the terminal, and one row is kept for the status line.
+They are fit to the Vim window, so Vim's own status line and command line stay below the game.
+The status line shows the tick rate, and the command line the keys.
 Only the cells that changed since the last frame are drawn again.
 `echoraw` writes the escape codes to the terminal, past Vim's own screen.
+Vim draws only the cells it believes changed, so the frame leaves the bottom two lines alone.
+After a resize, `redraw!` clears the screen before the frame is drawn again in full.
 The game loop runs from a timer of 0 seconds once Vim starts, and it holds Vim until `q`.
 
 ## Controls

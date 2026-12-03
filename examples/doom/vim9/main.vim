@@ -15,7 +15,6 @@ const SAVE_DIR = '.savegame'
 const KEY_HOLD = 0.4
 
 const UPPER_HALF_BLOCK = '▀'
-const STATUS_SGR = "\e[48;2;0;0;0m\e[38;2;255;255;255m"
 
 var frame_off = -1
 var frame_w = 0
@@ -106,7 +105,7 @@ enddef
 # A character cell shows two pixels, one above the other, as the upper half block.
 # Its text color is the top pixel, and its background color is the bottom pixel.
 # The 640x400 framebuffer is DOOM's 320x200 scaled by 2, so pixels are read on that 320x200 grid.
-# They are fit to the columns and rows of the terminal, and one row is kept for the status line.
+# They are fit to the Vim window, so Vim's own status line and command line stay below it.
 
 var prev: list<number> = []
 var prev_w = 0
@@ -114,12 +113,13 @@ var prev_rows = 0
 
 # The number of columns and rows to draw into, never more than the 320x200 grid.
 def Fit(lw: number, lh: number): list<number>
-  var avail = max([&lines - 1, 1])
-  var width = max([min([&columns, lw]), 1])
+  var avail = max([winheight(0), 1])
+  var columns = winwidth(0)
+  var width = max([min([columns, lw]), 1])
   var rows = max([width * lh / lw, 2]) / 2
   if rows > avail
     rows = avail
-    width = max([min([rows * 2 * lw / lh, &columns, lw]), 1])
+    width = max([min([rows * 2 * lw / lh, columns, lw]), 1])
   endif
   return [width, rows]
 enddef
@@ -134,15 +134,22 @@ def Sgr(code: number, rgb: number): string
   return printf("\e[%d;2;%d;%d;%dm", code, rgb >> 16, and(rgb >> 8, 255), and(rgb, 255))
 enddef
 
-# Draw the cells that changed since the last frame, and the status line.
-def Render(status: string)
+# Draw the cells that changed since the last frame.
+# Vim draws only the cells it believes changed, and it remembers where it left the cursor.
+# So the frame clears the screen through `redraw!`, never by itself.
+# It also ends with the cursor at the top left, where Vim leaves it after `redrawstatus`.
+def Render()
   var m = Mem()
   var lw = frame_w / 2
   var lh = frame_h / 2
   var [width, rows] = Fit(lw, lh)
   var resized = width != prev_w || rows != prev_rows
+  if resized
+    redraw!
+    ShowKeys()
+  endif
   var cells: list<number> = []
-  var out: list<string> = [resized ? "\e[2J" : '']
+  var out: list<string> = []
   for row in range(rows)
     var top = row * 2 * lh / (rows * 2)
     var bottom = (row * 2 + 1) * lh / (rows * 2)
@@ -181,7 +188,7 @@ def Render(status: string)
     endwhile
     out->add("\e[0m")
   endfor
-  out->add(printf("\e[%d;1H\e[0m%s\e[K%s", rows + 1, STATUS_SGR, status))
+  out->add("\e[H")
   echoraw(join(out, ''))
   prev = cells
   prev_w = width
@@ -245,6 +252,19 @@ def ReadKeys(): bool
   return true
 enddef
 
+const KEYS = 'arrows: move  f: fire  space: use  ,/.: strafe  tab: map  q: quit'
+
+# The keys in the command line, cut to fit, since a longer message would wait for Enter.
+def ShowKeys()
+  echo strcharpart(KEYS, 0, &columns - 12)
+enddef
+
+# The status line names the game and the language it runs in, and the tick rate.
+def ShowStatus(rate: float)
+  &l:statusline = printf(' DOOM  doom.wasm as Vim9 script%%=%.1f ticks/s ', rate)
+  redrawstatus
+enddef
+
 def Play()
   StartGame()
   for name in ['KEY_UPARROW', 'KEY_DOWNARROW', 'KEY_LEFTARROW', 'KEY_RIGHTARROW', 'KEY_FIRE',
@@ -252,7 +272,13 @@ def Play()
       'KEY_STRAFE_R']
     codes[name] = doom.GlobalGet(name)
   endfor
-  echoraw("\e[?25l\e[2J")
+  set laststatus=2 noshowmode noruler noshowcmd
+  &fillchars = 'eob: '
+  # Vim shows its cursor again after each redraw by sending `t_ve`; the game keeps it hidden.
+  var cursor_visible = &t_ve
+  &t_ve = ''
+  echoraw("\e[?25l")
+  ShowStatus(0.0)
   var ticks: list<float> = []
   try
     while ReadKeys()
@@ -263,12 +289,13 @@ def Play()
       endif
       var rate = len(ticks) < 2 ? 0.0 : (len(ticks) - 1) / (ticks[-1] - ticks[0])
       if frame_off >= 0
-        Render(printf(' dewasm DOOM (Vim9 script) | %.1f ticks/s | arrows, f, space, ,/. | q: quit',
-          rate))
+        Render()
+        ShowStatus(rate)
       endif
     endwhile
   catch /^Vim:Interrupt$/
   finally
+    &t_ve = cursor_visible
     echoraw("\e[0m\e[?25h")
   endtry
   qall!
@@ -321,5 +348,6 @@ enddef
 if smoke
   Smoke()
 else
+  set shortmess+=I
   autocmd VimEnter * ++once timer_start(0, (_) => Play())
 endif
