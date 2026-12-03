@@ -1,15 +1,14 @@
 P=treesitter_
 
-# Call an export, failing loud on a trap (the drive is a straight line: any
-# trap means the case is broken, not that the guest reported an error).
+# Call an export, and stop on a trap.
+# The driver runs in a straight line, so a trap is a fault and not a guest error.
 capi_call() {
   "${P}invoke" "$@" || { echo "$1 failed (status $?): ${TRAP_MSG-}" >&2; exit 1; }
 }
 
-# Copy a string into freshly allocated guest memory with a NUL terminator and
-# return the pointer in R0. Character codes come from printf's leading-quote
-# form (`printf '%d' "'c"`), the byte array then goes in through `mem_init`,
-# the same runtime helper an active data segment uses.
+# Copy a string with a final NUL byte into new guest memory, and return the pointer in `R0`.
+# The byte values come from `printf '%d' "'c"`.
+# The bytes then go in through `mem_init`, the runtime unit an active data segment uses.
 capi_cstr() {
   local s=$1 i c
   CSTR_BYTES=()
@@ -24,10 +23,9 @@ capi_cstr() {
   R0=$p
 }
 
-# Read the NUL-terminated C string at a guest pointer back into CSTR. An unset
-# memory index reads as 0 in arithmetic, i.e. as the terminator. The bytes are
-# turned back into text through a `\xNN` printf format, the same reconstruction
-# the bundled fd_write unit uses.
+# Read the C string at a guest pointer into `CSTR`.
+# An unset memory index reads as 0 in arithmetic, which ends the string.
+# A `\xNN` format of `printf` turns the bytes into text, as the `fd_write` unit does.
 capi_read_cstr() {
   local -n __m=${P}mem
   local p=$1 b bytes=() fmt
