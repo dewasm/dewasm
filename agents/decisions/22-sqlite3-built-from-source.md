@@ -18,6 +18,11 @@ The build exercises the guest→host `sqlite3_exec` function-pointer callback.
 The two original artifacts left that callback untested.
 Ruby's `sqlite3_callback_binding_ruby` drives it.
 
+Reduced on 2026-12-04 to the shell alone.
+`libsqlite3.wasm` and `sqlite3-binding.wasm` and their three C-API cases were removed.
+The WASI `Fs` suite, `pcap_compile`, `treesitter_parse`, and DOOM's imports cover what they checked.
+The `-wasm` suffix the build patched into the version string was removed with them.
+
 ## Context
 
 The apps e2e's SQLite was a binary from the Wasmer CDN of SQLite 3.26.0 (2018).
