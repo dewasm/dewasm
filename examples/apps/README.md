@@ -62,7 +62,7 @@ Run `./setup.sh` first.
 
 | App | Source | What it demonstrates |
 | --- | --- | --- |
-| `cowsay` | [dewasm/cowsay.wasm v0.4.0](https://github.com/dewasm/cowsay.wasm/releases/tag/v0.4.0), our own C reimplementation of `cowsay` 3.8.4 | arguments + `stdout`, the classic example |
+| `cowsay` | [dewasm/cowsay.wasm v0.4.1](https://github.com/dewasm/cowsay.wasm/releases/tag/v0.4.1), our own C reimplementation of `cowsay` 3.8.4 | arguments + `stdout`, the classic example; its debug build `cowsay-debug.wasm` carries the DWARF line table that the `--dwarf-line` tests read |
 | `qjs` | [QuickJS-ng v0.18.0](https://github.com/quickjs-ng/quickjs/releases/tag/v0.18.0) `qjs-wasi.wasm` (official WASI CLI release asset) | a complete JavaScript engine (1.6 MB wasm) running on plain Ruby; deepened with file-I/O and REPL fixtures (Phase 5a) |
 | `sqlite3` | [SQLite 3.54.1 amalgamation](https://sqlite.org/2026/sqlite-amalgamation-3540100.zip), built from source with `wasi-sdk` | the SQLite CLI shell |
 | `minigzip` | [`zlib` 1.4](https://github.com/madler/zlib/releases/tag/v1.4), built from source with `wasi-sdk` | compression and decompression of binary data on stdio, the `gzip` stress test with identical output bytes that runs under **all five backends** (Phase 5b) |
