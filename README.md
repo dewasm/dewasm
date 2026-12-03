@@ -64,11 +64,19 @@ Here is a quick summary of what `dewasm` can do:
 
 ## Installation
 
+### Cargo
+
 ```console
 $ cargo install dewasm
 ```
 
-or:
+### Homebrew
+
+```console
+$ brew install dewasm/tap/dewasm
+```
+
+### From source
 
 ```console
 $ git clone https://github.com/dewasm/dewasm && cd dewasm
