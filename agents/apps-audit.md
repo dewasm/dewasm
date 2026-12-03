@@ -281,7 +281,6 @@ Footnote 8 shows how the pointer handling reads in shell.
 Every module `setup.sh` builds from source is run through `wasm-opt -O2` before caching.
 The pass uses baseline features only and no `--ctor-eval`.
 Those modules are the sqlite3 shell, `minigzip`, `libpcap`, tree-sitter, and `ripgrep`.
-The DWARF fixture is not among them, since it keeps its debug information.
 Besides making them smaller, `wasm-opt` re-encodes the overlong `call_indirect` immediates.
 The LLVM toolchain emits those immediates.
 So these modules audit as *pure* baseline rather than baseline + the reference-types encoding bit¹.

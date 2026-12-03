@@ -1470,9 +1470,18 @@ impl<'a> Gen<'a> {
                 // `simple_stmt` matches all of them exhaustively.
                 // So a new variant is a compile error there rather than silent output.
                 _ => {
-                    if let Some(line) = self.fused_call_line(stmt, stmts.get(i + 1)) {
+                    // Source-line markers between the two must not stop the fusion.
+                    let markers = stmts[i + 1..]
+                        .iter()
+                        .take_while(|s| matches!(s, Stmt::SourceLine(_)))
+                        .count();
+                    let consumer = i + 1 + markers;
+                    if let Some(line) = self.fused_call_line(stmt, stmts.get(consumer)) {
+                        for marker in &stmts[i + 1..consumer] {
+                            self.simple_stmt(w, marker);
+                        }
                         w.line(line);
-                        i += 1; // The consumer is emitted with its producer.
+                        i = consumer; // The consumer is emitted with its producer.
                     } else {
                         self.simple_stmt(w, stmt);
                     }

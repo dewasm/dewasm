@@ -5,6 +5,11 @@ Implemented in `dewasm-core` behind the CLI's `--dwarf-line` flag.
 Go renders `//line` directives, and Ruby and Python render source-line comments.
 Bash and Java render nothing.
 Default (no-flag) output is byte-identical to before.
+*Changed 2026-12-04: the tests use `cowsay-debug.wasm`, which the cowsay.wasm release ships.*
+*`dwarf_fixture.c` and its build were removed.*
+*On that larger program, markers changed code in three places; each now gives a marker no weight.*
+*Those are loop extraction (`extract`), the call fusion of Python and Codon, and Java's splits.*
+*The tests now check comment-only change in every backend, not only Go and Ruby.*
 
 ## Context
 

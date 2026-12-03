@@ -477,6 +477,10 @@ fn expr_weight(expr: &Expr) -> u32 {
 }
 
 fn stmt_weight(stmt: &Stmt) -> u32 {
+    // A source-line marker emits only a comment, and `--dwarf-line` must not move a boundary.
+    if matches!(stmt, Stmt::SourceLine(_)) {
+        return 0;
+    }
     let mut w = 1;
     for_each_expr(stmt, &mut |e| w += expr_weight(e));
     w + stmt.child_seqs().flatten().map(stmt_weight).sum::<u32>()
