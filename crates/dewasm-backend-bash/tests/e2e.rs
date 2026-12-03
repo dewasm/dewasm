@@ -360,22 +360,17 @@ exit 0
 //
 // No Wasmtime snapshot exists, because the results live in guest memory.
 // So each drive's output is stated in the shared case constant.
-// Only the file-backed case uses {scratch}.
 
 /// The front matter every C-API glue below shares.
-/// Its parameters are the module's generation prefix and its exported allocation function.
-/// The allocation function is `sqlite3_malloc` for the SQLite artifacts.
-/// It is plain `malloc` for the reactor libraries.
+/// Its parameter is the module's generation prefix.
 /// It is a macro rather than a plain constant.
 /// So the pieces can be `concat!`ed into a `&'static str` glue constant.
 /// That keeps each case's drive readable as one literal.
 macro_rules! bash_capi_prelude {
-    ($prefix:literal, $malloc:literal) => {
+    ($prefix:literal) => {
         concat!(
             "P=",
             $prefix,
-            "\nMALLOC=",
-            $malloc,
             "\n",
             r#"
 # Call an export, failing loud on a trap (the drive is a straight line: any
@@ -396,7 +391,7 @@ capi_cstr() {
     CSTR_BYTES+=("$c")
   done
   CSTR_BYTES+=(0)
-  capi_call "$MALLOC" "${#CSTR_BYTES[@]}"
+  capi_call malloc "${#CSTR_BYTES[@]}"
   local p=$R0
   "${P}mem_init" "$P" CSTR_BYTES "$p" 0 "${#CSTR_BYTES[@]}" || exit 1
   R0=$p
@@ -423,164 +418,6 @@ capi_read_cstr() {
     };
 }
 
-/// The sqlite3 C API driven in memory: `_initialize`, `sqlite3_malloc` + pointer plumbing.
-/// Then `open`/`exec`/`prepare`/`step`/`column`/`finalize`/`close`.
-/// `sqlite3_prepare_v2`'s -1 length is written as its masked-unsigned i32.
-const BASH_LIBSQLITE3_MEM: &str = concat!(
-    bash_capi_prelude!("libsqlite3_", "sqlite3_malloc"),
-    r#"
-libsqlite3_init || { echo "init failed" >&2; exit 1; }
-capi_call '_initialize'
-
-capi_call sqlite3_libversion
-capi_read_cstr "$R0"
-printf 'version: %s\n' "$CSTR"
-
-capi_call "$MALLOC" 4
-ppdb=$R0
-capi_cstr ':memory:'
-capi_call sqlite3_open "$R0" "$ppdb"
-(( R0 == 0 )) || { echo "open rc=$R0" >&2; exit 1; }
-"${P}mem_i32_load" "$P" "$ppdb" || exit 1
-db=$R0
-
-capi_cstr "create table t(a,b); insert into t values (1,'x'),(2,'y');"
-capi_call sqlite3_exec "$db" "$R0" 0 0 0
-(( R0 == 0 )) || { echo "exec rc=$R0" >&2; exit 1; }
-
-capi_call "$MALLOC" 4
-ppstmt=$R0
-capi_cstr 'select a*10, b from t order by a desc'
-capi_call sqlite3_prepare_v2 "$db" "$R0" 4294967295 "$ppstmt" 0
-(( R0 == 0 )) || { echo "prepare rc=$R0" >&2; exit 1; }
-"${P}mem_i32_load" "$P" "$ppstmt" || exit 1
-stmt=$R0
-
-while capi_call sqlite3_step "$stmt"; [[ $R0 == 100 ]]; do  # SQLITE_ROW
-  capi_call sqlite3_column_count "$stmt"
-  ncol=$R0
-  row=''
-  for (( i = 0; i < ncol; i++ )); do
-    capi_call sqlite3_column_text "$stmt" "$i"
-    capi_read_cstr "$R0"
-    (( i )) && row+='|'
-    row+=$CSTR
-  done
-  printf '%s\n' "$row"
-done
-capi_call sqlite3_finalize "$stmt"
-capi_call sqlite3_close "$db"
-echo 'C-API-OK'
-"#
-);
-
-/// The sqlite3 C API against a file preopen: create+insert, close, reopen, select.
-/// That is the file's life cycle through the C API (same file system stack as the shell).
-/// It leaves a nonzero DB file on the host.
-const BASH_LIBSQLITE3_FILE: &str = concat!(
-    r#"WASI_ARGS=(libsqlite3)
-WASI_ENV=()
-WASI_DIRS=('{scratch}::/db')
-"#,
-    bash_capi_prelude!("libsqlite3_", "sqlite3_malloc"),
-    r#"
-open_db() {
-  capi_call "$MALLOC" 4
-  local pp=$R0
-  capi_cstr "$1"
-  capi_call sqlite3_open "$R0" "$pp"
-  (( R0 == 0 )) || { echo "open rc=$R0" >&2; exit 1; }
-  "${P}mem_i32_load" "$P" "$pp" || exit 1
-}
-
-libsqlite3_init || { echo "init failed" >&2; exit 1; }
-capi_call '_initialize'
-
-# create + insert, then close so the file is fully flushed
-open_db /db/data.db
-db=$R0
-capi_cstr "create table t(a,b); insert into t values (1,'x'),(2,'y');"
-capi_call sqlite3_exec "$db" "$R0" 0 0 0
-(( R0 == 0 )) || { echo "exec rc=$R0" >&2; exit 1; }
-capi_call sqlite3_close "$db"
-
-# reopen the same file and read it back
-open_db /db/data.db
-db=$R0
-capi_call "$MALLOC" 4
-ppstmt=$R0
-capi_cstr 'select a*10, b from t order by a'
-capi_call sqlite3_prepare_v2 "$db" "$R0" 4294967295 "$ppstmt" 0
-(( R0 == 0 )) || { echo "prepare rc=$R0" >&2; exit 1; }
-"${P}mem_i32_load" "$P" "$ppstmt" || exit 1
-stmt=$R0
-while capi_call sqlite3_step "$stmt"; [[ $R0 == 100 ]]; do  # SQLITE_ROW
-  capi_call sqlite3_column_count "$stmt"
-  ncol=$R0
-  row=''
-  for (( i = 0; i < ncol; i++ )); do
-    capi_call sqlite3_column_text "$stmt" "$i"
-    capi_read_cstr "$R0"
-    (( i )) && row+='|'
-    row+=$CSTR
-  done
-  printf '%s\n' "$row"
-done
-capi_call sqlite3_finalize "$stmt"
-capi_call sqlite3_close "$db"
-echo 'FILE-OK'
-"#
-);
-
-/// Guest->host callback round trip: the committed `sqlite3-binding.wasm` exports `run_query`.
-/// `run_query` calls `sqlite3_exec` with a C callback.
-/// The callback forwards each row to the *imported* `env.host_row`.
-/// The glue provides `host_row` through the `IMPORTS` array and collects the rows.
-/// `host_row` is a `void` import, so it leaves `R0` empty.
-const BASH_SQLITE3_CALLBACK: &str = concat!(
-    bash_capi_prelude!("sqlite3_binding_", "sqlite3_malloc"),
-    r#"
-ROWS=()
-host_row() {
-  local argc=$1 argv=$2 row='' i
-  for (( i = 0; i < argc; i++ )); do
-    "${P}mem_i32_load" "$P" $(( argv + i * 4 )) || return $?
-    capi_read_cstr "$R0"
-    (( i )) && row+='|'
-    row+=$CSTR
-  done
-  ROWS+=("$row")
-  R0=
-  return 0
-}
-declare -A IMPORTS=(['env.host_row']=host_row)
-
-sqlite3_binding_init || { echo "init failed" >&2; exit 1; }
-capi_call '_initialize'
-
-capi_call "$MALLOC" 4
-ppdb=$R0
-capi_cstr ':memory:'
-capi_call sqlite3_open "$R0" "$ppdb"
-(( R0 == 0 )) || { echo "open rc=$R0" >&2; exit 1; }
-"${P}mem_i32_load" "$P" "$ppdb" || exit 1
-db=$R0
-
-capi_cstr "create table t(a,b); insert into t values (1,'x'),(2,'y'),(3,'z');"
-capi_call sqlite3_exec "$db" "$R0" 0 0 0
-(( R0 == 0 )) || { echo "exec rc=$R0" >&2; exit 1; }
-
-# guest -> host: run_query calls back into env.host_row once per row
-capi_cstr 'select a, b from t where a >= 2 order by a'
-capi_call run_query "$db" "$R0"
-(( R0 == 0 )) || { echo "run_query rc=$R0" >&2; exit 1; }
-capi_call sqlite3_close "$db"
-
-for row in "${ROWS[@]}"; do printf 'row: %s\n' "$row"; done
-echo 'CALLBACK-OK'
-"#
-);
-
 /// `libpcap` BPF filter compilation: drive `compile_filter` on "tcp port 80".
 /// The link type is `DLT_EN10MB`, with `snaplen` 65535.
 /// Then walk the serialized program in guest memory:
@@ -589,7 +426,7 @@ echo 'CALLBACK-OK'
 /// The u16/u8 fields are composed from single memory bytes (little-endian).
 /// The u32s go through `mem_i32_load`.
 const BASH_PCAP_COMPILE: &str = concat!(
-    bash_capi_prelude!("libpcap_", "malloc"),
+    bash_capi_prelude!("libpcap_"),
     r#"
 libpcap_init || { echo "init failed" >&2; exit 1; }
 capi_call '_initialize'
@@ -618,7 +455,7 @@ echo 'BPF-OK'
 /// Then print the parse tree's S-expression from guest memory.
 /// It is a NUL-terminated C string from `malloc`.
 const BASH_TREESITTER_PARSE: &str = concat!(
-    bash_capi_prelude!("treesitter_", "malloc"),
+    bash_capi_prelude!("treesitter_"),
     r#"
 src='{"key": [1, true, null]}'
 treesitter_init || { echo "init failed" >&2; exit 1; }
@@ -764,10 +601,7 @@ dewasm_test_helper::shared_table_e2e!(Bash, BASH_SHARED_TABLE_GLUE);
 // That is all the plumbing these drives need.
 // The artifacts are within reach as well.
 // All are at or below the size of the sqlite3-shell script Bash already runs.
-// All five stay in the `slow` category.
-dewasm_test_helper::libsqlite3_c_api_e2e!(Bash, BASH_LIBSQLITE3_MEM);
-dewasm_test_helper::sqlite3_file_c_api_e2e!(Bash, BASH_LIBSQLITE3_FILE);
-dewasm_test_helper::sqlite3_callback_binding_e2e!(Bash, BASH_SQLITE3_CALLBACK);
+// Both stay in the `slow` category.
 dewasm_test_helper::pcap_compile_e2e!(Bash, BASH_PCAP_COMPILE);
 dewasm_test_helper::treesitter_parse_e2e!(Bash, BASH_TREESITTER_PARSE);
 // `zeroperl_eval` and `exiftool_extract` are not called, for the reason at the CRuby cases above.

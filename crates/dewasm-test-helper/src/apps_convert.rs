@@ -112,12 +112,6 @@ const MANIFEST: &[AppConvert] = &[
         requires: None,
     },
     AppConvert {
-        stem: "sqlite3-mod",
-        mode: Mode::Standalone,
-        heavy: false,
-        requires: None,
-    },
-    AppConvert {
         stem: "sqlite3-shell",
         mode: Mode::Standalone,
         heavy: false,
@@ -143,18 +137,6 @@ const MANIFEST: &[AppConvert] = &[
     },
     AppConvert {
         stem: "libpcap",
-        mode: Mode::Library,
-        heavy: false,
-        requires: None,
-    },
-    AppConvert {
-        stem: "libsqlite3",
-        mode: Mode::Library,
-        heavy: false,
-        requires: None,
-    },
-    AppConvert {
-        stem: "sqlite3-binding",
         mode: Mode::Library,
         heavy: false,
         requires: None,

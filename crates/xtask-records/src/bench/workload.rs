@@ -349,8 +349,7 @@ fn discovered_micro_ids() -> Vec<String> {
 ///
 /// * `cowsay`, a real program, mostly start cost, on a small module where every runner competes;
 /// * `sqlite3_query` for sustained real work;
-/// * `sqlite3_mod_query`, the same script on the opcode-split build of the same engine;
-/// * `minigzip`, a byte-at-a-time compression workload the other three do not exercise.
+/// * `minigzip`, a byte-at-a-time compression workload the other two do not exercise.
 ///
 /// All are timed as whole wall time.
 /// An app has no iteration parameter to calibrate, so there is no `t(0)` to subtract.
@@ -361,10 +360,6 @@ fn app_workloads() -> Vec<Workload> {
     // A runtime that misreports the standard file descriptors then runs a different program.
     // `pywasm` calls every `fd` a character device (`wasi.py:429`).
     // Under it the shell printed a banner and box drawing.
-    let sqlite_query = || Kind::App {
-        args: ["-batch", ":memory:"].map(String::from).to_vec(),
-        stdin: SQLITE_QUERY_SQL.to_string(),
-    };
     vec![
         Workload {
             label: "app/cowsay".to_string(),
@@ -379,17 +374,10 @@ fn app_workloads() -> Vec<Workload> {
         Workload {
             label: "app/sqlite3_query".to_string(),
             wasm: cache.join("sqlite3-shell.wasm"),
-            kind: sqlite_query(),
-            exclude: SQLITE_QUERY_EXCLUDES,
-        },
-        // Script, `argv` and exclusions are the stock case's.
-        // So the pair differs only in the artifact.
-        // `cache/sqlite3-mod.wasm` carries `examples/apps/src/sqlite3-vdbe-split.patch`.
-        // That patch moves the hot VDBE opcode bodies into their own functions.
-        Workload {
-            label: "app/sqlite3_mod_query".to_string(),
-            wasm: cache.join("sqlite3-mod.wasm"),
-            kind: sqlite_query(),
+            kind: Kind::App {
+                args: ["-batch", ":memory:"].map(String::from).to_vec(),
+                stdin: SQLITE_QUERY_SQL.to_string(),
+            },
             exclude: SQLITE_QUERY_EXCLUDES,
         },
         Workload {
@@ -412,7 +400,6 @@ fn app_workloads() -> Vec<Workload> {
 /// It was wrong for `wardite` 0.9.0, which failed outright, and right for `pywasm`.
 /// `wardite` 1.3.1 runs the script, at about 260 s for one run under YJIT.
 /// The measurements were taken on `sqlite3-shell.wasm`.
-/// Each names the engine rather than the file, because the opcode-split build is the same program.
 const SQLITE_QUERY_EXCLUDES: &[(&str, Exclusion)] = &[
     (
         "dewasm-bash",

@@ -30,11 +30,10 @@ mod wasmtime_backend;
 
 pub use apps::{
     run_app_case, run_gzip_cases, run_slow_app_case, AppCase, COWSAY_ARGS, COWSAY_STDIN,
-    CRUBY_PACKED_HELLO, MRUBY_EH, QJS_EVAL, SQLITE3_MOD_SHELL, SQLITE3_SHELL,
+    CRUBY_PACKED_HELLO, MRUBY_EH, QJS_EVAL, SQLITE3_SHELL,
 };
 pub use apps_capi::{
-    run_capi_case, CApiCase, EXIFTOOL_EXTRACT, LIBSQLITE3_C_API, PCAP_COMPILE,
-    SQLITE3_CALLBACK_BINDING, SQLITE3_FILE_C_API, TREESITTER_PARSE, ZEROPERL_EVAL,
+    run_capi_case, CApiCase, EXIFTOOL_EXTRACT, PCAP_COMPILE, TREESITTER_PARSE, ZEROPERL_EVAL,
 };
 pub use apps_convert::{apps_convert_main, apps_convert_trials};
 pub use apps_fs::{
@@ -598,27 +597,6 @@ macro_rules! sqlite3_shell_e2e {
 }
 
 /// See [`cowsay_args_e2e!`].
-/// Runs the slow [`SQLITE3_MOD_SHELL`](crate::SQLITE3_MOD_SHELL) case.
-/// It runs the opcode-split shell against the stock shell's snapshot.
-/// So a patch or a build-flag change that alters behavior fails here.
-/// Slow: see [`qjs_eval_e2e!`] for the `#[ignore]`/`slow_test` feature test.
-/// That entry also covers the trailing category token.
-#[macro_export]
-macro_rules! sqlite3_mod_shell_e2e {
-    ($lang:expr) => {
-        $crate::sqlite3_mod_shell_e2e!($lang, slow);
-    };
-    ($lang:expr, $speed:tt) => {
-        $crate::test_speed! { $speed,
-            #[test]
-            fn sqlite3_mod_shell() {
-                $crate::run_slow_app_case(&$lang, &$crate::SQLITE3_MOD_SHELL);
-            }
-        }
-    };
-}
-
-/// See [`cowsay_args_e2e!`].
 /// Runs [`MRUBY_EH`](crate::MRUBY_EH): raise/rescue/ensure/retry through the converted mruby.
 /// It is the execution proof for the exception-handling lowering beyond the specification harness.
 /// Fast by default: the module is small and the program is tiny.
@@ -828,43 +806,11 @@ macro_rules! wasm3_cowsay_e2e {
 /// Slow: the generated `#[test]` is `#[ignore]`d by default (see [`qjs_eval_e2e!`]).
 /// It runs when the expanding backend crate's `slow_test` feature is enabled.
 ///
-/// [`CApiCase`]: crate::CApiCase
-#[macro_export]
-macro_rules! libsqlite3_c_api_e2e {
-    ($lang:expr, $glue:expr) => {
-        $crate::libsqlite3_c_api_e2e!($lang, $glue, slow);
-    };
-    ($lang:expr, $glue:expr, $speed:tt) => {
-        $crate::test_speed! { $speed,
-            #[test]
-            fn libsqlite3_c_api() {
-                $crate::run_capi_case(&$lang, &$crate::LIBSQLITE3_C_API, $glue);
-            }
-        }
-    };
-}
-
-/// See [`libsqlite3_c_api_e2e!`].
-/// Runs [`SQLITE3_FILE_C_API`](crate::SQLITE3_FILE_C_API).
-#[macro_export]
-macro_rules! sqlite3_file_c_api_e2e {
-    ($lang:expr, $glue:expr) => {
-        $crate::sqlite3_file_c_api_e2e!($lang, $glue, slow);
-    };
-    ($lang:expr, $glue:expr, $speed:tt) => {
-        $crate::test_speed! { $speed,
-            #[test]
-            fn sqlite3_file_c_api() {
-                $crate::run_capi_case(&$lang, &$crate::SQLITE3_FILE_C_API, $glue);
-            }
-        }
-    };
-}
-
-/// See [`libsqlite3_c_api_e2e!`].
-/// Runs the `libpcap` BPF-compile case [`PCAP_COMPILE`](crate::PCAP_COMPILE).
+/// This one runs the `libpcap` BPF-compile case [`PCAP_COMPILE`](crate::PCAP_COMPILE).
 /// It drives `compile_filter` on "tcp port 80" and prints the serialized BPF program.
-/// Slow (a ~2 MB reactor artifact reconverted per run), so conditional like the SQLite C-API cases.
+/// A ~2 MB reactor artifact is reconverted per run.
+///
+/// [`CApiCase`]: crate::CApiCase
 #[macro_export]
 macro_rules! pcap_compile_e2e {
     ($lang:expr, $glue:expr) => {
@@ -880,11 +826,11 @@ macro_rules! pcap_compile_e2e {
     };
 }
 
-/// See [`libsqlite3_c_api_e2e!`].
+/// See [`pcap_compile_e2e!`].
 /// Runs the tree-sitter JSON-parse case [`TREESITTER_PARSE`](crate::TREESITTER_PARSE).
 /// It drives `parse_source` on a fixed JSON snippet and prints the parse tree's S-expression.
 /// Slow: a ~1.5 MB reactor artifact is reconverted per run.
-/// So it is conditional like the SQLite C-API cases.
+/// So it is conditional like the other C-API cases.
 #[macro_export]
 macro_rules! treesitter_parse_e2e {
     ($lang:expr, $glue:expr) => {
@@ -900,7 +846,7 @@ macro_rules! treesitter_parse_e2e {
     };
 }
 
-/// See [`libsqlite3_c_api_e2e!`].
+/// See [`pcap_compile_e2e!`].
 /// Runs the `zeroperl` Perl-5.42 evaluation case [`ZEROPERL_EVAL`](crate::ZEROPERL_EVAL).
 /// It drives the embedding C API to evaluate a Perl program.
 /// The case checks its `stdout` against a fixed string.
@@ -921,7 +867,7 @@ macro_rules! zeroperl_eval_e2e {
     };
 }
 
-/// See [`libsqlite3_c_api_e2e!`].
+/// See [`pcap_compile_e2e!`].
 /// Runs the ExifTool-on-zeroperl case [`EXIFTOOL_EXTRACT`](crate::EXIFTOOL_EXTRACT).
 /// It drives the flattened `exiftool` CLI driver on `cache/zeroperl.wasm` through the C API.
 /// That is the embedding C API, and the case compares the extracted EXIF tags with a fixed string.
@@ -936,23 +882,6 @@ macro_rules! exiftool_extract_e2e {
             #[test]
             fn exiftool_extract() {
                 $crate::run_capi_case(&$lang, &$crate::EXIFTOOL_EXTRACT, $glue);
-            }
-        }
-    };
-}
-
-/// See [`libsqlite3_c_api_e2e!`].
-/// Runs [`SQLITE3_CALLBACK_BINDING`](crate::SQLITE3_CALLBACK_BINDING).
-#[macro_export]
-macro_rules! sqlite3_callback_binding_e2e {
-    ($lang:expr, $glue:expr) => {
-        $crate::sqlite3_callback_binding_e2e!($lang, $glue, slow);
-    };
-    ($lang:expr, $glue:expr, $speed:tt) => {
-        $crate::test_speed! { $speed,
-            #[test]
-            fn sqlite3_callback_binding() {
-                $crate::run_capi_case(&$lang, &$crate::SQLITE3_CALLBACK_BINDING, $glue);
             }
         }
     };

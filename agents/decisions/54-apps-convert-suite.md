@@ -10,6 +10,7 @@ Every app converts under every backend today.
 `ruby` and `cpython` are conditional behind `slow_test`; the other eleven run in the fast test.
 *Changed 2026-12-02: the prebuilt `cpython` app left the cache and the manifest.*
 *Its upstream 3.14.10 release has no files.*
+*Changed 2026-12-04: `libsqlite3` and `sqlite3-binding` left the cache and the manifest.*
 
 ## Context
 

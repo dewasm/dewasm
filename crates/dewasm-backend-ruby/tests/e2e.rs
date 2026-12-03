@@ -259,166 +259,10 @@ rescue Wasm3::Rt::Exit
 end
 "#;
 
-// C-API drive glue (sqlite3): `malloc`/pointer plumbing via `Rt::Memory`.
+// C-API drive glue: `malloc`/pointer plumbing via `Rt::Memory`.
 // No Wasmtime snapshot exists, since the results live in guest memory.
 // So each drive's expected output is written in the shared case constant.
-// Only the file-backed case uses {scratch}.
-
-/// The sqlite3 C API driven in memory.
-/// The steps are `_initialize` and `sqlite3_malloc` + `Rt::Memory` pointer plumbing.
-/// Then come `open`/`exec`/`prepare`/`step`/`column`/`finalize`/`close`.
-const RUBY_LIBSQLITE3_MEM: &str = r##"
-db_mod = Libsqlite3.new
-db_mod.invoke("_initialize")
-mem = db_mod.memory
-
-def read_cstr(mem, ptr)
-  return nil if ptr.zero?
-  fin = ptr
-  fin += 1 while mem.buffer.get_value(:U8, fin) != 0
-  mem.read_string(ptr, fin - ptr)
-end
-
-def cstr(db_mod, mem, s)
-  p = db_mod.invoke("sqlite3_malloc", s.bytesize + 1)
-  mem.init(p, "#{s}\0", 0, s.bytesize + 1)
-  p
-end
-
-puts "version: #{read_cstr(mem, db_mod.invoke('sqlite3_libversion'))}"
-
-pp_db = db_mod.invoke("sqlite3_malloc", 4)
-rc = db_mod.invoke("sqlite3_open", cstr(db_mod, mem, ":memory:"), pp_db)
-raise "open rc=#{rc}" unless rc.zero?
-db = mem.iwl(pp_db)
-
-sql = "create table t(a,b); insert into t values (1,'x'),(2,'y');"
-rc = db_mod.invoke("sqlite3_exec", db, cstr(db_mod, mem, sql), 0, 0, 0)
-raise "exec rc=#{rc}: #{read_cstr(mem, db_mod.invoke('sqlite3_errmsg', db))}" unless rc.zero?
-
-pp_stmt = db_mod.invoke("sqlite3_malloc", 4)
-rc = db_mod.invoke("sqlite3_prepare_v2", db,
-                   cstr(db_mod, mem, "select a*10, b from t order by a desc"),
-                   0xffffffff, pp_stmt, 0) # -1 as masked-unsigned i32
-raise "prepare rc=#{rc}" unless rc.zero?
-stmt = mem.iwl(pp_stmt)
-
-while db_mod.invoke("sqlite3_step", stmt) == 100 # SQLITE_ROW
-  row = (0...db_mod.invoke("sqlite3_column_count", stmt)).map do |i|
-    read_cstr(mem, db_mod.invoke("sqlite3_column_text", stmt, i))
-  end
-  puts row.join("|")
-end
-db_mod.invoke("sqlite3_finalize", stmt)
-db_mod.invoke("sqlite3_close", db)
-puts "C-API-OK"
-"##;
-
-/// The sqlite3 C API against a file preopen: create+insert, close, reopen, select.
-/// The whole life of the file through the C API, on the same file system stack as the shell.
-const RUBY_LIBSQLITE3_FILE: &str = r##"
-DB_MOD = Libsqlite3.new({}, preopens: { "/db" => "{scratch}" })
-DB_MOD.invoke("_initialize")
-mem = DB_MOD.memory
-
-def read_cstr(mem, ptr)
-  return nil if ptr.zero?
-  fin = ptr
-  fin += 1 while mem.buffer.get_value(:U8, fin) != 0
-  mem.read_string(ptr, fin - ptr)
-end
-
-def cstr(mem, s)
-  p = DB_MOD.invoke("sqlite3_malloc", s.bytesize + 1)
-  mem.init(p, "#{s}\0", 0, s.bytesize + 1)
-  p
-end
-
-def open_db(mem, path)
-  pp = DB_MOD.invoke("sqlite3_malloc", 4)
-  rc = DB_MOD.invoke("sqlite3_open", cstr(mem, path), pp)
-  raise "open rc=#{rc}" unless rc.zero?
-  mem.iwl(pp)
-end
-
-# create + insert, then close so the file is fully flushed
-db = open_db(mem, "/db/data.db")
-rc = DB_MOD.invoke("sqlite3_exec", db, cstr(mem, "create table t(a,b); insert into t values (1,'x'),(2,'y');"), 0, 0, 0)
-raise "exec rc=#{rc}: #{read_cstr(mem, DB_MOD.invoke('sqlite3_errmsg', db))}" unless rc.zero?
-DB_MOD.invoke("sqlite3_close", db)
-
-# reopen the same file and read it back
-db = open_db(mem, "/db/data.db")
-pp_stmt = DB_MOD.invoke("sqlite3_malloc", 4)
-rc = DB_MOD.invoke("sqlite3_prepare_v2", db, cstr(mem, "select a*10, b from t order by a"), 0xffffffff, pp_stmt, 0)
-raise "prepare rc=#{rc}" unless rc.zero?
-stmt = mem.iwl(pp_stmt)
-while DB_MOD.invoke("sqlite3_step", stmt) == 100 # SQLITE_ROW
-  row = (0...DB_MOD.invoke("sqlite3_column_count", stmt)).map do |i|
-    read_cstr(mem, DB_MOD.invoke("sqlite3_column_text", stmt, i))
-  end
-  puts row.join("|")
-end
-DB_MOD.invoke("sqlite3_finalize", stmt)
-DB_MOD.invoke("sqlite3_close", db)
-puts "FILE-OK"
-"##;
-
-/// Guest->host callback round trip: the committed `sqlite3-binding.wasm` exports `run_query`.
-/// It calls `sqlite3_exec` with a C callback.
-/// The callback forwards each row to the *imported* `env.host_row`.
-/// The glue provides `host_row` via the import-provider mechanism and collects the rows.
-const RUBY_SQLITE3_CALLBACK: &str = r##"
-ROWS = []
-MEM_HOLDER = {}
-host_row = lambda do |argc, argv_ptr|
-  mem = MEM_HOLDER[:mem]
-  row = (0...argc).map do |i|
-    p = mem.iwl(argv_ptr + i * 4)
-    next nil if p.zero?
-    fin = p
-    fin += 1 while mem.buffer.get_value(:U8, fin) != 0
-    mem.read_string(p, fin - p)
-  end
-  ROWS << row
-end
-
-db_mod = Sqlite3Binding.new({ "env" => { "host_row" => host_row } })
-db_mod.invoke("_initialize")
-mem = db_mod.memory
-MEM_HOLDER[:mem] = mem
-
-def read_cstr(mem, ptr)
-  return nil if ptr.zero?
-  fin = ptr
-  fin += 1 while mem.buffer.get_value(:U8, fin) != 0
-  mem.read_string(ptr, fin - ptr)
-end
-
-def cstr(db_mod, mem, s)
-  p = db_mod.invoke("sqlite3_malloc", s.bytesize + 1)
-  mem.init(p, "#{s}\0", 0, s.bytesize + 1)
-  p
-end
-
-pp_db = db_mod.invoke("sqlite3_malloc", 4)
-rc = db_mod.invoke("sqlite3_open", cstr(db_mod, mem, ":memory:"), pp_db)
-raise "open rc=#{rc}" unless rc.zero?
-db = mem.iwl(pp_db)
-
-rc = db_mod.invoke("sqlite3_exec", db,
-                   cstr(db_mod, mem, "create table t(a,b); insert into t values (1,'x'),(2,'y'),(3,'z');"),
-                   0, 0, 0)
-raise "exec rc=#{rc}: #{read_cstr(mem, db_mod.invoke('sqlite3_errmsg', db))}" unless rc.zero?
-
-# guest -> host: run_query calls back into env.host_row once per row
-rc = db_mod.invoke("run_query", db, cstr(db_mod, mem, "select a, b from t where a >= 2 order by a"))
-raise "run_query rc=#{rc}" unless rc.zero?
-db_mod.invoke("sqlite3_close", db)
-
-ROWS.each { |r| puts "row: #{r.join('|')}" }
-puts "CALLBACK-OK"
-"##;
+// Only the ExifTool case uses {scratch}, for the image it stages.
 
 /// `libpcap` BPF filter compilation.
 /// Drive `compile_filter` on "tcp port 80" (`DLT_EN10MB`, `snaplen` 65535).
@@ -630,10 +474,6 @@ dewasm_test_helper::cowsay_stdin_e2e!(Ruby);
 dewasm_test_helper::mruby_eh_e2e!(Ruby);
 dewasm_test_helper::qjs_eval_e2e!(Ruby);
 dewasm_test_helper::sqlite3_shell_e2e!(Ruby);
-// Ruby only: the opcode-split shell exists for the benchmark suite's YJIT numbers.
-// Every other backend converts it through the whole-cache convert suite.
-// Slow, the stock shell case's class: same program on a same-sized module, same cost.
-dewasm_test_helper::sqlite3_mod_shell_e2e!(Ruby);
 dewasm_test_helper::gzip_e2e!(Ruby);
 
 dewasm_test_helper::qjs_file_io_e2e!(Ruby, RUBY_QJS_FILE_IO_GLUE);
@@ -648,9 +488,6 @@ dewasm_test_helper::toywasm_cowsay_e2e!(Ruby, RUBY_TOYWASM_GLUE);
 dewasm_test_helper::wasm3_cowsay_e2e!(Ruby, RUBY_WASM3_GLUE);
 dewasm_test_helper::qjs_repl_pty_e2e!(Ruby);
 
-dewasm_test_helper::libsqlite3_c_api_e2e!(Ruby, RUBY_LIBSQLITE3_MEM);
-dewasm_test_helper::sqlite3_file_c_api_e2e!(Ruby, RUBY_LIBSQLITE3_FILE);
-dewasm_test_helper::sqlite3_callback_binding_e2e!(Ruby, RUBY_SQLITE3_CALLBACK);
 dewasm_test_helper::pcap_compile_e2e!(Ruby, RUBY_PCAP_COMPILE);
 dewasm_test_helper::treesitter_parse_e2e!(Ruby, RUBY_TREESITTER_PARSE);
 dewasm_test_helper::zeroperl_eval_e2e!(Ruby, RUBY_ZEROPERL_EVAL);

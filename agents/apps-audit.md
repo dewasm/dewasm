@@ -123,15 +123,8 @@ They do not exercise new WASI file operations.
   A second reopens it and SELECTs.
   The case asserts the second run's `stdout` against a `wasmtime --dir` snapshot.
   It also asserts a nonzero DB file on the host.
-- *Library DB file* (`sqlite3_file_c_api`): the same file create/close/reopen/select.
-  It runs through the SQLite C API.
-  It proves the C-API path hits the same file system stack.
-  Its expectation is a fixed string, since `wasmtime` cannot drive a C-API flow.
-- *Callback binding* (`sqlite3_callback_binding`): `sqlite3-binding.wasm` exports `run_query`.
-  Its source is our own `examples/apps/src/sqlite3_binding.c`.
-  `run_query` calls `sqlite3_exec` with a C callback forwarding each row to an imported `env.host_row`.
-  The host side provides `host_row` via the import-provider mechanism and collects the rows.
-  Its expectation is a fixed string.
+- The C-API cases `sqlite3_file_c_api` and `sqlite3_callback_binding` were removed on 2026-12-04.
+  Other cases cover what they checked: the WASI `Fs` suite, `pcap_compile`, and DOOM's imports.
 
 ⁵ **CPython / CRuby executed across backends.**
 The prebuilt CPython app left the cache on 2026-12-02: its upstream 3.14.10 release has no files.
@@ -287,7 +280,7 @@ Footnote 8 shows how the pointer handling reads in shell.
 ¹¹ **`wasm-opt` before caching.**
 Every module `setup.sh` builds from source is run through `wasm-opt -O2` before caching.
 The pass uses baseline features only and no `--ctor-eval`.
-Those modules are the three sqlite3 shapes, `minigzip`, `libpcap`, tree-sitter, and `ripgrep`.
+Those modules are the sqlite3 shell, `minigzip`, `libpcap`, tree-sitter, and `ripgrep`.
 The DWARF fixture is not among them, since it keeps its debug information.
 Besides making them smaller, `wasm-opt` re-encodes the overlong `call_indirect` immediates.
 The LLVM toolchain emits those immediates.

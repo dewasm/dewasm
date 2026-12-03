@@ -354,9 +354,8 @@ mod tests {
             ("add", "Add", "add"),
             ("prog", "Prog", "prog"),
             ("sqlite3-shell", "Sqlite3Shell", "sqlite3_shell"),
-            ("sqlite3-binding", "Sqlite3Binding", "sqlite3_binding"),
             ("ruby-packed", "RubyPacked", "ruby_packed"),
-            ("libsqlite3", "Libsqlite3", "libsqlite3"),
+            ("libpcap", "Libpcap", "libpcap"),
         ] {
             assert_eq!(derive_module_name(ModuleNameStyle::Pascal, kebab), pascal);
             assert_eq!(derive_module_name(ModuleNameStyle::Snake, kebab), snake);

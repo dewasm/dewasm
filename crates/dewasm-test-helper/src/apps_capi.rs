@@ -1,15 +1,13 @@
 //! App cases that drive a C API: a converted library-mode artifact with its C API driven directly.
 //! Host-language glue drives it.
-//! The glue calls `sqlite3_malloc` and handles guest-memory pointers.
-//! For the callback case it also provides an imported `env.host_row`.
+//! The glue calls `malloc` and handles guest-memory pointers.
 //! Unlike the `apps`/`fs_apps` suites there is **no Wasmtime snapshot**.
 //! The CLI cannot drive a C-API flow whose results live in guest memory.
 //! So each case holds a fixed expected string.
-//! Every value in it is set by the fixed amalgamation version in `examples/apps/setup.sh`.
-//! It is also set by the `-wasm` suffix the build patches into that version string.
+//! Every value in it is set by the fixed version of the app.
 //!
 //! Each case is a `pub const` [`CApiCase`] driven by a per-case macro.
-//! Examples are `libsqlite3_c_api_e2e!`, `pcap_compile_e2e!`, and `zeroperl_eval_e2e!`.
+//! Examples are `pcap_compile_e2e!` and `zeroperl_eval_e2e!`.
 //! The per-language variation is the named glue constant passed to that macro.
 //! The glue writes out `malloc`, pointer handling, memory access, and provider registration.
 //! It writes them literally, in the backend's language.
@@ -58,60 +56,6 @@ pub struct CApiCase {
 
 /// No host-side effect to assert for this case.
 fn assert_none(_: &Path) {}
-
-/// The file-backed drive must leave a nonzero DB file behind at `<scratch>/data.db`.
-fn assert_dbfile(scratch: &Path) {
-    assert!(
-        scratch
-            .join("data.db")
-            .metadata()
-            .map(|m| m.len() > 0)
-            .unwrap_or(false),
-        "sqlite3 file C API: no nonzero DB file left on the host"
-    );
-}
-
-/// The library half of the sqlite3 build: the C API driven in memory.
-/// It prints the version, two SELECT rows, and an end marker, all set by the amalgamation version.
-/// The reported version carries the `-wasm` suffix `examples/apps/scripts/sqlite3.sh` patches in.
-/// So example output identifies the converted engine.
-/// In-memory (`:memory:`), so the `{scratch}` placeholder goes unused.
-pub const LIBSQLITE3_C_API: CApiCase = CApiCase {
-    name: "libsqlite3_c_api",
-    wasm: "libsqlite3",
-    class: "Libsqlite3",
-    expect_stdout: "version: 3.54.1-wasm\n20|y\n10|x\nC-API-OK\n",
-    stage: &[],
-    assert_host: assert_none,
-};
-
-/// The same C API opening a *file* under a preopen.
-/// It runs create+insert, close, reopen, and select.
-/// This proves the C-API path hits the same file system stack as the shell.
-/// The glue preopens the fresh scratch directory via `{scratch}`.
-/// It leaves a nonzero DB file on the host.
-pub const SQLITE3_FILE_C_API: CApiCase = CApiCase {
-    name: "sqlite3_file_c_api",
-    wasm: "libsqlite3",
-    class: "Libsqlite3",
-    expect_stdout: "10|x\n20|y\nFILE-OK\n",
-    stage: &[],
-    assert_host: assert_dbfile,
-};
-
-/// Guest->host callback round trip: our own committed C exports `run_query`.
-/// That C is `examples/apps/src/sqlite3_binding.c`.
-/// `run_query` calls `sqlite3_exec` with a C callback.
-/// The callback forwards each row to the *imported* `env.host_row`.
-/// The glue provides `host_row` via the import provider and collects the rows.
-pub const SQLITE3_CALLBACK_BINDING: CApiCase = CApiCase {
-    name: "sqlite3_callback_binding",
-    wasm: "sqlite3-binding",
-    class: "Sqlite3Binding",
-    expect_stdout: "row: 2|y\nrow: 3|z\nCALLBACK-OK\n",
-    stage: &[],
-    assert_host: assert_none,
-};
 
 /// `libpcap` BPF filter compilation: our own committed C exports `compile_filter`.
 /// That C is `examples/apps/src/pcap_binding.c`.

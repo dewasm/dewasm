@@ -110,14 +110,9 @@ WASM_OPT_FEATURES=(
   --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int
   --enable-mutable-globals --enable-multivalue --enable-reference-types
 )
-# `wasm_opt_inplace <wasm> [extra-flag...]`: the shared pass, plus any flags one app needs.
-# The `sqlite3-mod` build passes its inlining and stripping flags here.
-# The extra flags precede -O2: `wasm-opt` applies an option only to the passes named after it.
-# So a flag placed after -O2 is accepted and does nothing.
+# `wasm_opt_inplace <wasm>`: the shared pass.
 wasm_opt_inplace() {
-  local w="$1"
-  shift
-  wasm-opt "${WASM_OPT_FEATURES[@]}" "$@" -O2 "$w" -o "$w"
+  wasm-opt "${WASM_OPT_FEATURES[@]}" -O2 "$1" -o "$1"
 }
 # The version string folded into a locally-built module's stamp.
 # It is empty when `wasm-opt` is missing, so the cache misses and the loud tool check fires.
@@ -141,8 +136,7 @@ require_wasi_sdk() {
 # Those are the reactor execution model, the -O level, includes, and --strip-debug.
 # `--no-wasm-opt`: when a `wasm-opt` is on PATH, the driver otherwise runs it on the linked module.
 # That is an uncontrolled pass ahead of the controlled one in `wasm_opt_inplace`.
-# It also drops the name section the sqlite3-mod build needs.
-# And it drops the DWARF the `dwarf-fixture` exists to carry.
+# It also drops the DWARF the `dwarf-fixture` exists to carry.
 wasi_sdk_clang() {
   "$WASI_SDK_PATH/bin/clang" --target=wasm32-wasip1 --no-wasm-opt "$@"
 }

@@ -28,8 +28,6 @@ jobs:
       - uses: actions/checkout@v7
       # `setup.sh` builds the C apps with `wasi-sdk`, which it finds through `WASI_SDK_PATH`.
       # The action passes that variable on from the `[env]` table of `mise.toml`.
-      # The sqlite3-mod build needs `wasm-opt`'s `--no-inline`.
-      # Ubuntu's packaged Binaryen is older than that flag.
       - uses: ./.github/actions/mise
       - name: Install setup.sh build tools (bison, flex)
         run: |

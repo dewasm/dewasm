@@ -90,8 +90,8 @@ They are `pub const` cases in `crates/dewasm-test-helper/src/apps_fs.rs`:
 - the CRuby runtime examples.
 
 Each is driven by its own per-case macro (`qjs_file_io_e2e!` … `cruby_hello_e2e!`).
-The sqlite3 C-API / callback drives live in `apps_capi.rs`.
-They run via `libsqlite3_c_api_e2e!` and the related macros.
+The C-API drives live in `apps_capi.rs`.
+They run via `pcap_compile_e2e!` and the related macros.
 The QuickJS REPL is covered separately, under a real pseudo-terminal (see below).
 Each backend supplies only a named glue string constant per case.
 The constant writes the class name, `argv`, environment, and preopen *guest* paths literally.
