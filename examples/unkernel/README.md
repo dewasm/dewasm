@@ -28,3 +28,7 @@ UNKERNEL_NET=1 UNKERNEL_DISKS=examples/apps/cache/alpine.erofs:ro,data.img examp
 
 `poweroff` or Ctrl-] ends the session.
 unkernel is GPL-2.0, so it is fetched, never stored in this repository.
+
+## Architecture
+
+![Build and run time for unkernel on dewasm](assets/architecture.png)
