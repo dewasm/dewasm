@@ -1,3 +1,7 @@
+# shellcheck shell=bash disable=SC2004
+# `run.sh` appends this file to a converted library, so it has no `#!` line.
+# Guest memory is an associative array, so its keys need the `$` that SC2004 flags.
+
 P=libpcap_
 
 # Call an export, and stop on a trap.
@@ -21,22 +25,6 @@ capi_cstr() {
   local p=$R0
   "${P}mem_init" "$P" CSTR_BYTES "$p" 0 "${#CSTR_BYTES[@]}" || exit 1
   R0=$p
-}
-
-# Read the C string at a guest pointer into `CSTR`.
-# An unset memory index reads as 0 in arithmetic, which ends the string.
-# A `\xNN` format of `printf` turns the bytes into text, as the `fd_write` unit does.
-capi_read_cstr() {
-  local -n __m=${P}mem
-  local p=$1 b bytes=() fmt
-  CSTR=''
-  while (( b = __m[$p] )); do
-    bytes+=("$b")
-    (( p++ ))
-  done
-  (( ${#bytes[@]} )) || return 0
-  printf -v fmt '\\x%02x' "${bytes[@]}"
-  printf -v CSTR "$fmt"
 }
 
 libpcap_init || { echo "init failed" >&2; exit 1; }

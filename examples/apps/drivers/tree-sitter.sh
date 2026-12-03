@@ -1,3 +1,7 @@
+# shellcheck shell=bash disable=SC2004
+# `run.sh` appends this file to a converted library, so it has no `#!` line.
+# Guest memory is an associative array, so its keys need the `$` that SC2004 flags.
+
 P=treesitter_
 
 # Call an export, and stop on a trap.
@@ -36,6 +40,7 @@ capi_read_cstr() {
   done
   (( ${#bytes[@]} )) || return 0
   printf -v fmt '\\x%02x' "${bytes[@]}"
+  # shellcheck disable=SC2059 # The format is the bytes to print.
   printf -v CSTR "$fmt"
 }
 
