@@ -150,7 +150,7 @@ fn is_comment_marker(line: &str) -> bool {
     is_marker_after(line, "# ")
 }
 
-/// A source-line marker written as the comment `<comment><path>:<line>` (possibly after indentation).
+/// A source-line marker: the comment `<comment><path>:<line>`, possibly after indentation.
 fn is_marker_after(line: &str, comment: &str) -> bool {
     let t = line.trim_start();
     let Some(rest) = t.strip_prefix(comment) else {
