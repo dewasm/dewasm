@@ -30,7 +30,6 @@ A library app, such as `tree-sitter`, is converted with `--mode library`.
 `run.sh` then appends the driver `drivers/<app>.<extension>`, which calls the library's C API.
 The driver takes its input from the arguments.
 `./run.sh` without arguments lists the apps and the languages.
-`doom` runs the DOOM example of [`examples/doom/<language>/`](../doom/).
 
 | Language | How `run.sh` runs the program |
 | --- | --- |

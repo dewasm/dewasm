@@ -6,7 +6,6 @@
 # A command app is converted with `--mode standalone`, and its arguments go to the program.
 # A library app is converted with `--mode library`, and `drivers/<app>.<extension>` follows it.
 # The driver calls the library and takes its input from the arguments.
-# DOOM is an example of its own, so `doom` runs `examples/doom/<language>/run.sh`.
 # Run `./setup.sh` first: the apps come from `cache/`.
 # The converted program and its build go to `out/<app>-<language>/`.
 # `DEWASM` names a dewasm binary; without it, `cargo run --release` builds one.
@@ -29,8 +28,6 @@ Library apps, whose arguments go to the driver:
   tree-sitter <json>             print the parse tree of a JSON text
   perl <program>                 run a Perl program
   exiftool <image> [options...]  print the EXIF tags of an image
-Other examples:
-  doom [args...]                 run examples/doom/<language>/run.sh
 
 Languages: ruby, python, perl, bash, go, java, codon, elisp, vim9
 A library app runs in the languages that have its driver in drivers/.
@@ -42,14 +39,6 @@ EOF
 app=$1
 lang=$2
 shift 2
-
-if [ "$app" = doom ]; then
-  [ -x "$root/examples/doom/$lang/run.sh" ] || {
-    echo "run.sh: DOOM has no $lang frontend" >&2
-    exit 2
-  }
-  exec "$root/examples/doom/$lang/run.sh" "$@"
-fi
 
 case $app in
   cowsay | minigzip | mruby | qjs | rg | ruby | toywasm | wasm3) kind=command wasm=$app ;;
