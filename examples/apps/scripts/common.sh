@@ -99,7 +99,6 @@ write_stamp() {
 # --- The `wasm-opt -O2` pass over the locally-built modules.
 # Every module built from source here is post-processed.
 # Those are `sqlite3`, `minigzip`, `libpcap`, `tree-sitter`, and `ripgrep`.
-# The DWARF fixture is not, since it needs its debug information.
 # The pass makes the modules smaller.
 # It also normalizes the overlong `call_indirect` immediates the LLVM toolchain emits.
 # So the converter sees pure baseline wasm.
@@ -136,7 +135,6 @@ require_wasi_sdk() {
 # Those are the reactor execution model, the -O level, includes, and --strip-debug.
 # `--no-wasm-opt`: when a `wasm-opt` is on PATH, the driver otherwise runs it on the linked module.
 # That is an uncontrolled pass ahead of the controlled one in `wasm_opt_inplace`.
-# It also drops the DWARF the `dwarf-fixture` exists to carry.
 wasi_sdk_clang() {
   "$WASI_SDK_PATH/bin/clang" --target=wasm32-wasip1 --no-wasm-opt "$@"
 }

@@ -2,9 +2,9 @@
 //!
 //! Semantics-neutrality is the whole contract.
 //! The flag adds source-position markers (Go `//line`, Ruby comments) and changes nothing else.
-//! Each case converts the cached DWARF fixture both with and without the flag, then asserts:
+//! Each case converts the cached `cowsay-debug.wasm` both with and without the flag, then asserts:
 //!
-//! - (a) the flagged output carries fixture markers;
+//! - (a) the flagged output carries markers into `cowsay.c`;
 //! - (b) it renders and runs to the same standard output and exit status as the plain output;
 //! - (c) stripping the marker lines from the flagged source yields a source equal to the plain one.
 //!
@@ -23,19 +23,29 @@ fn dewasm_bin() -> &'static str {
     env!("CARGO_BIN_EXE_dewasm")
 }
 
-/// The cached DWARF fixture; a missing cache fails loud, never skips.
-fn fixture_wasm() -> PathBuf {
+/// The cached `cowsay-debug.wasm`; a missing cache fails loud, never skips.
+fn cowsay_debug_wasm() -> PathBuf {
     let p =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/apps/cache/dwarf-fixture.wasm");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/apps/cache/cowsay-debug.wasm");
     assert!(
         p.exists(),
-        "dwarf-fixture not cached: run examples/apps/setup.sh (see docs/testing.md)"
+        "cowsay-debug not cached: run examples/apps/setup.sh (see docs/testing.md)"
     );
     p
 }
 
-/// `add_mul(3,5) = 23` and `sum_prefix([2,4,6,8],4) = 20`, so `main` prints their sum.
-const FIXTURE_STDOUT: &str = "43\n";
+/// The argument each converted program runs with, and what `wasmtime` prints for it.
+const COWSAY_ARG: &str = "Hello";
+const COWSAY_STDOUT: &str = r"
+ _______
+< Hello >
+ -------
+        \   ^__^
+         \  (oo)\_______
+            (__)\       )\/\
+                ||----w |
+                ||     ||
+";
 
 fn tempdir(tag: &str) -> PathBuf {
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -56,9 +66,9 @@ fn run_dewasm(args: &[&str]) -> Output {
         .expect("spawn dewasm")
 }
 
-/// Convert the fixture to `target` at `out`, with `--dwarf-line` if and only if `dwarf`.
+/// Convert `cowsay-debug.wasm` to `target` at `out`, with `--dwarf-line` if and only if `dwarf`.
 fn convert(target: &str, out: &Path, dwarf: bool) -> String {
-    let wasm = fixture_wasm();
+    let wasm = cowsay_debug_wasm();
     let mut args = vec![
         wasm.to_str().unwrap(),
         "-t",
@@ -101,6 +111,7 @@ fn run_go(prog: &Path) -> (String, i32) {
         String::from_utf8_lossy(&build.stderr)
     );
     let out = Command::new(&bin)
+        .arg(COWSAY_ARG)
         .current_dir(dir)
         .output()
         .expect("spawn go program");
@@ -115,6 +126,7 @@ fn run_ruby(prog: &Path) -> (String, i32) {
         find_ruby().expect("ruby >= 4.0 not found on PATH (or $DEWASM_RUBY): see docs/testing.md");
     let out = Command::new(ruby)
         .arg(prog)
+        .arg(COWSAY_ARG)
         .current_dir(prog.parent().unwrap())
         .output()
         .expect("spawn ruby");
@@ -135,8 +147,13 @@ fn strip_markers(src: &str, is_marker: impl Fn(&str) -> bool) -> String {
 
 /// A Ruby source-line marker: `# <path>:<line>` (possibly after indentation).
 fn is_comment_marker(line: &str) -> bool {
+    is_marker_after(line, "# ")
+}
+
+/// A source-line marker: the comment `<comment><path>:<line>`, possibly after indentation.
+fn is_marker_after(line: &str, comment: &str) -> bool {
     let t = line.trim_start();
-    let Some(rest) = t.strip_prefix("# ") else {
+    let Some(rest) = t.strip_prefix(comment) else {
         return false;
     };
     match rest.rsplit_once(':') {
@@ -159,13 +176,11 @@ fn go_dwarf_line_markers_are_neutral_and_build() {
     let plain = convert("go", &plain_path, false);
     let dwarf = convert("go", &dwarf_path, true);
 
-    let fixture_markers: Vec<&str> = dwarf
-        .lines()
-        .filter(|l| l.starts_with("//line ") && l.contains("dwarf_fixture.c"))
-        .collect();
     assert!(
-        !fixture_markers.is_empty(),
-        "expected //line directives into dwarf_fixture.c"
+        dwarf
+            .lines()
+            .any(|l| l.starts_with("//line ") && l.contains("cowsay.c")),
+        "expected //line directives into cowsay.c"
     );
     // Go honors `//line` only at column 1: no indentation, never `line 0`.
     for l in dwarf
@@ -188,7 +203,7 @@ fn go_dwarf_line_markers_are_neutral_and_build() {
 
     let (out_p, code_p) = run_go(&plain_path);
     let (out_d, code_d) = run_go(&dwarf_path);
-    assert_eq!(out_p, FIXTURE_STDOUT);
+    assert_eq!(out_p, &COWSAY_STDOUT[1..]);
     assert_eq!((out_p, code_p), (out_d, code_d));
 }
 
@@ -204,8 +219,8 @@ fn ruby_dwarf_line_markers_are_neutral_and_run() {
     assert!(
         dwarf
             .lines()
-            .any(|l| is_comment_marker(l) && l.contains("dwarf_fixture.c")),
-        "expected a Ruby comment marker into dwarf_fixture.c"
+            .any(|l| is_comment_marker(l) && l.contains("cowsay.c")),
+        "expected a Ruby comment marker into cowsay.c"
     );
 
     let stripped = strip_markers(&dwarf, is_comment_marker);
@@ -216,34 +231,43 @@ fn ruby_dwarf_line_markers_are_neutral_and_run() {
 
     let (out_p, code_p) = run_ruby(&plain_path);
     let (out_d, code_d) = run_ruby(&dwarf_path);
-    assert_eq!(out_p, FIXTURE_STDOUT);
+    assert_eq!(out_p, &COWSAY_STDOUT[1..]);
     assert_eq!((out_p, code_p), (out_d, code_d));
 }
 
-/// `--dwarf-line` is accepted by every target.
-/// That holds whether it renders markers (Python, Perl, Codon) or drops them.
-/// Bash, Java, Emacs Lisp, and Vim9 script drop them.
-/// Only that conversion succeeds is asserted here.
-/// Marker content is the Go and Ruby cases' business.
+/// Every other target accepts `--dwarf-line` and changes nothing but its comments.
+/// Python, Perl, Codon, Emacs Lisp, and Vim9 script render the markers as comments.
+/// Bash and Java drop them, so their output equals the plain output.
+/// Running the programs is the Go and Ruby cases' business.
 #[test]
-fn dwarf_line_flag_is_accepted_by_all_targets() {
-    for target in ["bash", "python", "perl", "java", "codon", "elisp", "vim9"] {
+fn dwarf_line_flag_changes_only_comments_in_other_targets() {
+    for (target, comment) in [
+        ("python", Some("# ")),
+        ("perl", Some("# ")),
+        ("codon", Some("# ")),
+        ("elisp", Some(";; ")),
+        ("vim9", Some("# ")),
+        ("bash", None),
+        ("java", None),
+    ] {
         let dir = tempdir(target);
-        let out = dir.join(format!("out.{target}"));
-        let r = run_dewasm(&[
-            fixture_wasm().to_str().unwrap(),
-            "-t",
-            target,
-            "-m",
-            "standalone",
-            "-o",
-            out.to_str().unwrap(),
-            "--dwarf-line",
-        ]);
-        assert!(
-            r.status.success(),
-            "{target} must accept --dwarf-line: {}",
-            String::from_utf8_lossy(&r.stderr)
-        );
+        let plain = convert(target, &dir.join(format!("plain.{target}")), false);
+        let dwarf = convert(target, &dir.join(format!("dwarf.{target}")), true);
+        if let Some(comment) = comment {
+            let is_marker = |l: &str| is_marker_after(l, comment);
+            assert!(
+                dwarf
+                    .lines()
+                    .any(|l| is_marker(l) && l.contains("cowsay.c")),
+                "expected a {target} comment marker into cowsay.c"
+            );
+            assert_eq!(
+                strip_markers(&dwarf, is_marker),
+                plain,
+                "flagged {target} source must equal plain after stripping markers"
+            );
+        } else {
+            assert_eq!(dwarf, plain, "{target} must drop the markers");
+        }
     }
 }

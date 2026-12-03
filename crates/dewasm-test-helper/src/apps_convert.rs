@@ -70,7 +70,7 @@ const MANIFEST: &[AppConvert] = &[
         requires: None,
     },
     AppConvert {
-        stem: "dwarf-fixture",
+        stem: "cowsay-debug",
         mode: Mode::Standalone,
         heavy: false,
         requires: None,

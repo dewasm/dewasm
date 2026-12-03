@@ -3,48 +3,45 @@
 //! They are resolved through the interned [`ir::Module::debug_files`].
 //! The default build stays marker-free.
 //!
-//! The fixture is `examples/apps/src/dwarf_fixture.c`.
-//! setup.sh builds it into the cache with `-g -O1`.
+//! The module is `cowsay-debug.wasm`, the `-g -O1` build the cowsay.wasm release ships.
+//! setup.sh fetches it into the cache at a fixed version, so its line table is fixed too.
 //! It checks the one calibration constant this feature has: the DWARF address base.
-//! `add_mul` is a folded, single-statement function.
-//! Its only marker must land on the exact source line of its first statement.
-//! A wrong base shifts that line or drops the marker, so this test fails for any miscalibration.
+//! The markers of two short functions must land on their exact source lines.
+//! A wrong base shifts those lines or drops the markers, so this test fails for any miscalibration.
 
 use std::path::{Path, PathBuf};
 
-use dewasm_core::ir::{ExportKind, SourcePos, Stmt};
+use dewasm_core::ir::{SourcePos, Stmt};
 use dewasm_core::{build_module_with_options, BuildOptions};
 
-/// Cached DWARF fixture; a missing cache fails loud with a set-up instruction, never skips.
-fn fixture_bytes() -> Vec<u8> {
+/// Cached `cowsay-debug.wasm`; a missing cache fails loud with a set-up instruction, never skips.
+fn cowsay_debug_bytes() -> Vec<u8> {
     let path: PathBuf =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/apps/cache/dwarf-fixture.wasm");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/apps/cache/cowsay-debug.wasm");
     std::fs::read(&path).unwrap_or_else(|e| {
         panic!(
-            "dwarf-fixture not cached ({}, {e}): run examples/apps/setup.sh (see docs/testing.md)",
+            "cowsay-debug not cached ({}, {e}): run examples/apps/setup.sh (see docs/testing.md)",
             path.display()
         )
     })
 }
 
-/// The `[Stmt::SourceLine]` positions anywhere in the body of the exported function named `export`.
+/// The `[Stmt::SourceLine]` positions anywhere in the body of the function named `name`.
+/// The name comes from the module's `name` section.
 /// Nested statements are included.
 /// The toolchain decides how much of a function's control flow nests.
 /// The positions are `(file_path, line, col)` in walk order.
-fn export_source_positions<'m>(
+fn source_positions<'m>(
     module: &'m dewasm_core::ir::Module,
-    export: &str,
+    name: &str,
 ) -> Vec<(&'m str, u32, u32)> {
     let n_imported = module.imported_funcs.len() as u32;
     let idx = module
-        .exports
+        .func_names
         .iter()
-        .find_map(|e| match e.kind {
-            ExportKind::Func(idx) if e.name == export => Some(idx),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("fixture has no exported function `{export}`"));
-    assert!(idx >= n_imported, "`{export}` is an imported function");
+        .find_map(|(idx, n)| (n == name).then_some(*idx))
+        .unwrap_or_else(|| panic!("cowsay-debug has no function named `{name}`"));
+    assert!(idx >= n_imported, "`{name}` is an imported function");
     let func = &module.funcs[(idx - n_imported) as usize];
     let mut positions = Vec::new();
     Stmt::any(&func.body, &mut |s| {
@@ -63,7 +60,7 @@ fn has_any_source_line(stmts: &[Stmt]) -> bool {
 
 #[test]
 fn debug_line_disabled_by_default_is_marker_free() {
-    let bytes = fixture_bytes();
+    let bytes = cowsay_debug_bytes();
     let module = build_module_with_options(&bytes, &BuildOptions::default()).unwrap();
     assert!(
         module.debug_files.is_empty(),
@@ -78,52 +75,40 @@ fn debug_line_disabled_by_default_is_marker_free() {
 }
 
 #[test]
-fn debug_line_interns_fixture_source_file() {
-    let bytes = fixture_bytes();
+fn debug_line_interns_the_source_files() {
+    let bytes = cowsay_debug_bytes();
     let module = build_module_with_options(&bytes, &BuildOptions { debug_line: true }).unwrap();
-    assert!(
-        module
-            .debug_files
-            .iter()
-            .any(|f| f.ends_with("dwarf_fixture.c")),
-        "debug_files should intern the fixture source, got {:?}",
-        module.debug_files
-    );
+    for source in ["cowsay.c", "width.c", "alloc.c"] {
+        assert!(
+            module.debug_files.iter().any(|f| f.ends_with(source)),
+            "debug_files should intern {source}, got {:?}",
+            module.debug_files
+        );
+    }
 }
 
 #[test]
-fn debug_line_calibration_pins_add_mul_first_statement() {
-    let bytes = fixture_bytes();
+fn debug_line_calibration_pins_source_lines() {
+    let bytes = cowsay_debug_bytes();
     let module = build_module_with_options(&bytes, &BuildOptions { debug_line: true }).unwrap();
 
-    // `add_mul` folds to a single `Return`.
-    // So its lone marker is the one the fallthrough-return path emits.
-    // It must resolve to the exact source line of `int product = a * b;`.
-    // That is line 22 of dwarf_fixture.c.
-    // This is the address-base calibration: a wrong base moves this line or yields none.
-    let positions = export_source_positions(&module, "add_mul");
-    let (file, line, _col) = *positions
-        .first()
-        .expect("add_mul must carry at least one source marker");
-    assert!(
-        file.ends_with("dwarf_fixture.c"),
-        "add_mul marker should point into the fixture source, got {file}"
-    );
-    assert_eq!(
-        line, 22,
-        "add_mul's first statement is line 22 (int product = a * b;); \
-         a different line means the DWARF address base is miscalibrated"
-    );
-
-    // `sum_prefix` spans several source lines, so it must yield more than one change-point marker.
-    // All of them lie inside the fixture source.
-    let sp = export_source_positions(&module, "sum_prefix");
-    assert!(
-        sp.len() >= 2,
-        "sum_prefix should produce multiple change-point markers, got {sp:?}"
-    );
-    assert!(
-        sp.iter().all(|(f, _, _)| f.ends_with("dwarf_fixture.c")),
-        "all sum_prefix markers should point into the fixture source, got {sp:?}"
-    );
+    // Each list is the marker lines of a function in walk order, from that function's file.
+    // A base shifted by 1 or 5 bytes in either direction changes both lists.
+    // `free` is the one-line function on line 53 of `alloc.c`.
+    // `match_lit` spans lines 474 to 479 of `cowsay.c`, and its `return 1;` on 478 has no marker.
+    for (name, file, expected) in [
+        ("free", "alloc.c", &[53][..]),
+        ("match_lit", "cowsay.c", &[474, 475, 476, 476, 477, 479][..]),
+    ] {
+        let positions = source_positions(&module, name);
+        let lines: Vec<u32> = positions.iter().map(|&(_, line, _)| line).collect();
+        assert!(
+            positions.iter().all(|&(f, _, _)| f.ends_with(file)),
+            "{name}'s markers should all point into {file}, got {positions:?}"
+        );
+        assert_eq!(
+            lines, expected,
+            "{name}'s marker lines differ; the DWARF address base may be miscalibrated"
+        );
+    }
 }

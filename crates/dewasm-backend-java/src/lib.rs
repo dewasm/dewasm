@@ -2409,7 +2409,8 @@ impl<'a> Gen<'a> {
         let mut cost = 0usize;
         for stmt in stmts {
             let c = self.costs.stmt(stmt);
-            if cost > 0 && cost + c > SPLIT_THRESHOLD {
+            // A source-line marker costs nothing, so it joins the current part.
+            if c > 0 && cost > 0 && cost + c > SPLIT_THRESHOLD {
                 let name = self.new_part();
                 self.push_part(&name, w.finish());
                 parts.push((name, guarded));
@@ -3975,6 +3976,8 @@ impl CostMemo {
                 self.0.borrow_mut().insert(key, c);
                 c
             }
+            // A source-line marker emits nothing in Java, and `--dwarf-line` must not move a split.
+            Stmt::SourceLine(_) => 0,
             // Only a statement holding a body is worth a `CostMemo` entry.
             // Every other one is computed directly, and `compute` matches them exhaustively.
             _ => self.compute(stmt),

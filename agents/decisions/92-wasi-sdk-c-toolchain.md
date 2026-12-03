@@ -15,7 +15,8 @@ Every snapshot passed unchanged against the rebuilt artifacts.
 `mise.toml` now states the SDK version and sets `WASI_SDK_PATH`, for local development and for CI.
 The choice of `wasi-sdk`, the variable, `--no-wasm-opt`, and the stamp all stand.
 The sqlite3-mod build and its VDBE split patch were removed on 2026-12-04.
-`--no-wasm-opt` stays for the `dwarf-fixture`, whose DWARF that pass would drop.
+The `dwarf-fixture` build was removed on the same day.
+`--no-wasm-opt` stays, since it keeps an uncontrolled `wasm-opt` pass out of every build.
 
 ## Context
 

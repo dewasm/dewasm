@@ -1,6 +1,7 @@
 # Decision 39: Running `wasm-opt` on Locally-Built App Modules
 
 Status: **Accepted, 2026-07-28.**
+*Changed 2026-12-04: the DWARF fixture, the first exception below, was removed (decision 38).*
 Implemented in `examples/apps/scripts/*.sh`, via the `wasm_opt_inplace` helper in `common.sh`.
 `wasm-opt -O2` (baseline features only) runs over every module the script builds from source.
 Those are the three sqlite3 shapes, `minigzip`, `libpcap`, tree-sitter, and `ripgrep`.
