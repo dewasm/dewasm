@@ -17,6 +17,7 @@ use dewasm_backend_perl::PerlBackend;
 use dewasm_backend_python::PythonBackend;
 use dewasm_backend_ruby::RubyBackend;
 use dewasm_backend_spinel::SpinelBackend;
+use dewasm_backend_vim9::Vim9Backend;
 use dewasm_core::feature::Feature;
 
 /// The features a backend can meaningfully differ on.
@@ -60,6 +61,7 @@ fn render_support_docs() -> String {
         &CodonBackend,
         &SpinelBackend,
         &ElispBackend,
+        &Vim9Backend,
     ];
 
     let mut out = String::new();

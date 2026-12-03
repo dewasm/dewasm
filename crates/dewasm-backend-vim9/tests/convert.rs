@@ -1,0 +1,8 @@
+//! Vim9 script side of the whole-cache convert suite.
+//! It converts every cached real-world app with the Vim9 script backend, without running it.
+//! The conversion must complete with non-empty source.
+//! The generic harness lives in `dewasm-test-helper`.
+
+use dewasm_backend_vim9::Vim9Backend;
+
+dewasm_test_helper::apps_convert_suite!(Vim9Backend);

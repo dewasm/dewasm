@@ -138,6 +138,7 @@ An entry is numbered: `<N>-<slug>.md`, cited as "decision N".
 | 109 | [unkernel Example Runs Its Network and File Sharing as Converted Wasm Modules](109-unkernel-network-in-wasm.md) | Accepted |
 | 110 | [A Time Limit on Each Compiler Build of the Compiled Backends' Test Suites](110-test-build-time-limit.md) | Accepted |
 | 111 | [Emacs Lisp Backend Lowering](111-elisp-backend-lowering.md) | Accepted |
+| 112 | [Vim9 Script Backend Lowering](112-vim9-backend-lowering.md) | Accepted |
 
 ## Adding a new decision
 

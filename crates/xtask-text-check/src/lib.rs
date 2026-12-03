@@ -47,7 +47,7 @@ pub(crate) fn comment_markers(path: &str) -> Option<&'static [&'static str]> {
         "rs" | "go" => &["//"],
         "java" | "c" | "h" | "js" => &["//", "/*", "*"],
         "css" => &["/*", "*"],
-        "rb" | "py" | "sh" | "pl" | "codon" | "toml" | "yml" => &["#"],
+        "rb" | "py" | "sh" | "pl" | "codon" | "toml" | "yml" | "vim" => &["#"],
         "wat" | "el" => &[";;"],
         _ => return None,
     })

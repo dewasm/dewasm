@@ -222,12 +222,12 @@ fn ruby_dwarf_line_markers_are_neutral_and_run() {
 
 /// `--dwarf-line` is accepted by every target.
 /// That holds whether it renders markers (Python, Perl, Codon) or drops them.
-/// Bash, Java, and Emacs Lisp drop them.
+/// Bash, Java, Emacs Lisp, and Vim9 script drop them.
 /// Only that conversion succeeds is asserted here.
 /// Marker content is the Go and Ruby cases' business.
 #[test]
 fn dwarf_line_flag_is_accepted_by_all_targets() {
-    for target in ["bash", "python", "perl", "java", "codon", "elisp"] {
+    for target in ["bash", "python", "perl", "java", "codon", "elisp", "vim9"] {
         let dir = tempdir(target);
         let out = dir.join(format!("out.{target}"));
         let r = run_dewasm(&[

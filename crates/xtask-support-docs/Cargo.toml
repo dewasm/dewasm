@@ -20,6 +20,7 @@ dewasm-backend-bash.workspace = true
 dewasm-backend-python.workspace = true
 dewasm-backend-perl.workspace = true
 dewasm-backend-elisp.workspace = true
+dewasm-backend-vim9.workspace = true
 dewasm-backend-go.workspace = true
 dewasm-backend-java.workspace = true
 dewasm-backend-codon.workspace = true
