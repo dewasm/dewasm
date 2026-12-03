@@ -554,36 +554,6 @@ print "P6\n$w $h\n255\n";
 print $rgb;
 "#;
 
-/// NES (issue #114, mirrors the DOOM glue above).
-/// Load the example ROM into `allocRom`'s buffer and tick `{frames}` times with no input.
-/// Compose the frame from the palette-index screen buffer of `agnes` and its palette (issue #117).
-/// The `& 0x3f` mask is load-bearing.
-/// Dump the frame as a P6 PPM matching the Wasmtime snapshot.
-/// `{rom}` (the example ROM's host path) and `{frames}` filled by the runner.
-const PERL_NES_FRAME_GLUE: &str = r#"my $rom = do {
-    local $/;
-    open my $fh, '<:raw', "{rom}" or die $!;
-    <$fh>;
-};
-my $nes = Nes->new({});
-$nes->invoke('_initialize');
-my $mem = $nes->{memory};
-my $ptr = $nes->invoke('allocRom', length($rom));
-$mem->init($ptr, $rom, 0, length($rom));
-my $ok = $nes->invoke('initGame');
-die "initGame failed: $ok" unless $ok == 1;
-$nes->invoke('tickGame') for 1 .. {frames};
-my $w = $nes->invoke('frameWidth');
-my $h = $nes->invoke('frameHeight');
-my $screen = substr($mem->{data}, $nes->invoke('screenOffset'), $w * $h);
-my $palette = substr($mem->{data}, $nes->invoke('paletteOffset'), 64 * 4);
-my @entries = map { substr($palette, $_ * 4, 3) } 0 .. 63;    # R,G,B; A dropped
-my $rgb = join('', map { $entries[$_ & 0x3f] } unpack('C*', $screen));
-binmode(STDOUT);
-print "P6\n$w $h\n255\n";
-print $rgb;
-"#;
-
 /// Driver for the shared-table case: instantiate the exporter and the importer linked against it.
 /// Then print `call0` (`call_indirect` through the shared table -> 42).
 const PERL_SHARED_TABLE_GLUE: &str = r#"my $a = TableExp->new({});
@@ -662,7 +632,6 @@ dewasm_test_helper::exiftool_extract_e2e!(Perl, PERL_EXIFTOOL, ultra);
 // Slow category like Ruby/Python: measured ~10s locally (convert + `initGame` + 2 ticks).
 // That is nowhere near the ~1-minute `ultra` line.
 dewasm_test_helper::doom_frame_e2e!(Perl, PERL_DOOM_FRAME_GLUE);
-dewasm_test_helper::nes_frame_e2e!(Perl, PERL_NES_FRAME_GLUE);
 
 dewasm_test_helper::shared_table_e2e!(Perl, PERL_SHARED_TABLE_GLUE);
 dewasm_test_helper::embedded_coexist_e2e!(Perl, PERL_EMBEDDED_COEXIST_GLUE);

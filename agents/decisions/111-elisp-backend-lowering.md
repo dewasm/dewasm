@@ -3,7 +3,7 @@
 Status: **Accepted, 2026-12-03.**
 Implemented in [`crates/dewasm-backend-elisp/src/lib.rs`](../../crates/dewasm-backend-elisp/src/lib.rs) and its `units/`.
 The specification harness passes, with 109 assertions in `EXPECTED_FAILURES` (`tests/spec.rs`).
-The e2e cases run, the DOOM and NES frames included (`tests/e2e.rs`).
+The e2e cases run, the DOOM frame included (`tests/e2e.rs`).
 Two items remain:
 - the bundled WASI has no file system, so the `Fs` cases and the apps that open a file are not called;
 - the WASI conformance harness (decision 36) has no Emacs Lisp side yet.

@@ -28,7 +28,7 @@ mod flat {
     /// The break-even is a band, not a derived constant.
     /// It depends on how large the state machine ends up.
     /// 16 puts each of the two measured workloads on the side it prefers.
-    /// Those are `nes.wasm`, kept as a chain, and `sqlite3-shell`, flattened.
+    /// The former NES example's `nes.wasm` stays a chain, and `sqlite3-shell` is flattened.
     pub const DEEP_CROSSING: usize = 16;
 }
 
@@ -750,7 +750,7 @@ pub use dewasm_backend::WASI_PREVIEW1_FUNCTIONS;
 /// Loop-body extraction thresholds (see [`dewasm_backend::extract`]).
 /// Ruby-specific values: YJIT/ZJIT compile a method only at a call.
 /// So a hot loop body large enough to amortize the per-iteration call cost is worth extracting.
-/// Tuned against the benchmark suite and the DOOM/NES examples.
+/// Tuned against the benchmark suite, the DOOM example, and the former NES example.
 /// Other backends would pick their own values.
 /// `max_params` 34 is the smallest budget that admits the NES frame loop (30 parameters).
 /// That loop's extraction measures +3.4% under YJIT.

@@ -90,7 +90,7 @@ They are in `crates/dewasm-backend-bash/tests/e2e.rs`.
   Slower cases still are in the `ultra_slow_test` category, which is kept out of CI:
   - the interactive `qjs` REPL case on a pseudo-terminal;
   - the `toywasm` and `wasm3` cases, where a converted wasm interpreter runs a second wasm binary;
-  - the DOOM and NES frame snapshots.
+  - the DOOM frame snapshot.
 
   The Bash test suites do not run the CRuby and `zeroperl` apps, which are 24 MB to 46 MB of wasm.
   One ExifTool run on `zeroperl` took about 84 minutes.

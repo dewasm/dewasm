@@ -254,36 +254,6 @@ const ELISP_DOOM_FRAME_GLUE: &str = r#"(defvar doom-ms 0)
   (send-string-to-terminal out))
 "#;
 
-/// The NES glue: load the example ROM into `allocRom`'s buffer.
-/// Then tick `{frames}` times, and dump the frame.
-/// Each screen byte indexes `agnes`'s 64-entry palette, R,G,B,A in memory.
-/// `{rom}` and `{frames}` filled by the runner.
-const ELISP_NES_FRAME_GLUE: &str = r#"(nes-instantiate)
-(let* ((rom (with-temp-buffer
-              (set-buffer-multibyte nil)
-              (insert-file-contents-literally "{rom}")
-              (buffer-string)))
-       (ptr (nes-invoke "allocRom" (length rom))))
-  (store-substring nes--mem ptr rom))
-(unless (= (nes-invoke "initGame") 1)
-  (error "initGame failed"))
-(dotimes (_ {frames}) (nes-invoke "tickGame"))
-(let* ((w (nes-invoke "frameWidth"))
-       (h (nes-invoke "frameHeight"))
-       (soff (nes-invoke "screenOffset"))
-       (poff (nes-invoke "paletteOffset"))
-       (n (* w h))
-       (out (make-string (* 3 n) 0)))
-  (dotimes (i n)
-    (let ((c (+ poff (* 4 (logand (aref nes--mem (+ soff i)) 63))))
-          (q (* 3 i)))
-      (aset out q (aref nes--mem c))
-      (aset out (+ q 1) (aref nes--mem (+ c 1)))
-      (aset out (+ q 2) (aref nes--mem (+ c 2)))))
-  (send-string-to-terminal (format "P6\n%d %d\n255\n" w h))
-  (send-string-to-terminal out))
-"#;
-
 dewasm_test_helper::library_add_e2e!(Elisp, ELISP_ADD_GLUE);
 dewasm_test_helper::wasi_import_override_e2e!(
     Elisp,
@@ -319,7 +289,6 @@ dewasm_test_helper::sqlite3_shell_e2e!(Elisp);
 // The apps that open a file through WASI are not called, for the reason at `Fs` above.
 
 dewasm_test_helper::doom_frame_e2e!(Elisp, ELISP_DOOM_FRAME_GLUE);
-dewasm_test_helper::nes_frame_e2e!(Elisp, ELISP_NES_FRAME_GLUE);
 
 dewasm_test_helper::shared_table_e2e!(Elisp, ELISP_SHARED_TABLE_GLUE);
 dewasm_test_helper::embedded_coexist_e2e!(Elisp, ELISP_EMBEDDED_COEXIST_GLUE);

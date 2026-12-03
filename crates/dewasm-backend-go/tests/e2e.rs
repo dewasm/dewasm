@@ -953,64 +953,6 @@ const GO_DOOM_FRAME_GLUE: &str = r#"func RunTest() {
 }
 "#;
 
-/// NES (issue #114, mirrors the DOOM glue above).
-/// Load the example ROM into `allocRom`'s buffer.
-/// Then tick [`NES_FRAMES`] times with no input.
-/// Compose the frame from `agnes`'s palette-index screen buffer and its palette (issue #117).
-/// The `& 0x3f` mask is load-bearing.
-/// Dump the frame as a P6 PPM matching the Wasmtime snapshot.
-///
-/// A function rather than a static `&str` constant, unlike every other backend's glue.
-/// Go requires every `import` to appear before all other top-level declarations.
-/// So glue *appended* after the generated code cannot add its own `import "os"` to read `{rom}`.
-/// `nes.wasm` imports nothing, so there is no WASI route to the host either.
-/// The ROM is therefore read here, at test time.
-/// It is embedded as a `\xHH`-escaped string literal.
-/// That is the same import-free escape route the backend uses for data segments.
-fn go_nes_frame_glue() -> String {
-    let rom = std::fs::read(dewasm_test_helper::alter_ego_rom_path())
-        .expect("read alter_ego_rom_path: see examples/apps/scripts/nes.sh");
-    let mut literal = String::with_capacity(rom.len() * 4 + 2);
-    literal.push('"');
-    for b in &rom {
-        literal.push_str(&format!("\\x{b:02x}"));
-    }
-    literal.push('"');
-    format!(
-        r#"func RunTest() {{
-	rom := []byte({literal})
-	inst := NewNes(nil, nil, nil, nil)
-	inst.Exports["_initialize"].(func())()
-	ptr := inst.Exports["allocRom"].(func(uint32) uint32)(uint32(len(rom)))
-	inst.memory.init(uint64(ptr), rom, 0, uint64(len(rom)))
-	ok := inst.Exports["initGame"].(func() uint32)()
-	if ok != 1 {{
-		panic(fmt.Sprintf("initGame failed: %d", ok))
-	}}
-	tick := inst.Exports["tickGame"].(func())
-	for i := 0; i < {frames}; i++ {{
-		tick()
-	}}
-	w := inst.Exports["frameWidth"].(func() uint32)()
-	h := inst.Exports["frameHeight"].(func() uint32)()
-	screenOff := inst.Exports["screenOffset"].(func() uint32)()
-	paletteOff := inst.Exports["paletteOffset"].(func() uint32)()
-	data := inst.memory.data
-	header := fmt.Sprintf("P6\n%d %d\n255\n", w, h)
-	out := make([]byte, 0, len(header)+int(w*h*3))
-	out = append(out, header...)
-	for i := uint32(0); i < w*h; i++ {{
-		c := paletteOff + uint32(data[screenOff+i]&0x3f)*4
-		out = append(out, data[c], data[c+1], data[c+2])
-	}}
-	fmt.Print(string(out))
-}}
-"#,
-        literal = literal,
-        frames = dewasm_test_helper::NES_FRAMES,
-    )
-}
-
 dewasm_test_helper::library_add_e2e!(Go, GO_ADD_GLUE);
 dewasm_test_helper::wasi_import_override_e2e!(Go, GO_OVERRIDE_GLUE);
 dewasm_test_helper::stdio_capture_e2e!(Go, GO_STDIO_CAPTURE_GLUE);
@@ -1069,7 +1011,6 @@ dewasm_test_helper::zeroperl_eval_e2e!(Go, GO_ZEROPERL_EVAL, ultra);
 dewasm_test_helper::exiftool_extract_e2e!(Go, GO_EXIFTOOL, ultra);
 
 dewasm_test_helper::doom_frame_e2e!(Go, GO_DOOM_FRAME_GLUE);
-dewasm_test_helper::nes_frame_e2e!(Go, &go_nes_frame_glue());
 
 dewasm_test_helper::shared_table_e2e!(Go, GO_SHARED_TABLE_GLUE);
 dewasm_test_helper::embedded_coexist_e2e!(Go, GO_EMBEDDED_COEXIST_GLUE);

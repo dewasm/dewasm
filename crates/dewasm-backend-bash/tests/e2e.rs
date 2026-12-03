@@ -692,58 +692,6 @@ done
 [[ -n $fmt ]] && printf "$fmt"
 "#;
 
-/// NES (issue #114, mirrors the DOOM glue above).
-/// Load the example ROM into `allocRom`'s buffer via `nes_mem_init`.
-/// Then tick `{frames}` times with no input.
-/// Compose the frame from `agnes`'s palette-index screen buffer against a 64-entry lookup table.
-/// The table maps to `\xNN\xNN\xNN` and is built once (issue #117).
-/// The `& 0x3f` mask is load-bearing.
-/// Then dump the frame through the same chunked `printf` output as DOOM.
-/// `{rom}` (the example ROM's host path) and `{frames}` filled by the runner.
-/// The trailing `exit 0` matters here in a way it doesn't for DOOM.
-/// At 256x240 the pixel count divides the 4096-pixel flush chunk exactly.
-/// So the final `[[ -n $fmt ]]` is false.
-/// Without `exit 0` it would leave the script's status at 1.
-/// That happens despite a byte-correct frame on `stdout`.
-const BASH_NES_FRAME_GLUE: &str = r#"mapfile -t ROM_BYTES < <(od -An -v -tu1 "{rom}" | tr -s ' \n' '\n' | sed '/^$/d')
-
-nes_init || { echo "nes_init failed" >&2; exit 1; }
-rom_len=${#ROM_BYTES[@]}
-nes_invoke allocRom "$rom_len" || { echo "allocRom failed: ${TRAP_MSG-}" >&2; exit 1; }
-rom_ptr=$R0
-nes_mem_init nes_ ROM_BYTES "$rom_ptr" 0 "$rom_len" || { echo "mem_init failed: ${TRAP_MSG-}" >&2; exit 1; }
-nes_invoke initGame || { echo "initGame failed: ${TRAP_MSG-}" >&2; exit 1; }
-[[ $R0 == 1 ]] || { echo "initGame returned $R0" >&2; exit 1; }
-for (( _t = 0; _t < {frames}; _t++ )); do
-  nes_invoke tickGame || { echo "tickGame failed: ${TRAP_MSG-}" >&2; exit 1; }
-done
-
-nes_invoke frameWidth || { echo "frameWidth failed: ${TRAP_MSG-}" >&2; exit 1; }
-w=$R0
-nes_invoke frameHeight || { echo "frameHeight failed: ${TRAP_MSG-}" >&2; exit 1; }
-h=$R0
-nes_invoke screenOffset || { echo "screenOffset failed: ${TRAP_MSG-}" >&2; exit 1; }
-soff=$R0
-nes_invoke paletteOffset || { echo "paletteOffset failed: ${TRAP_MSG-}" >&2; exit 1; }
-poff=$R0
-declare -a PAL
-for (( e = 0; e < 64; e++ )); do
-  c=$(( poff + e * 4 ))
-  printf -v "PAL[$e]" '\\x%02x\\x%02x\\x%02x' \
-    "${nes_mem[$c]-0}" "${nes_mem[$(( c + 1 ))]-0}" "${nes_mem[$(( c + 2 ))]-0}"
-done
-n=$(( w * h ))
-printf 'P6\n%d %d\n255\n' "$w" "$h"
-fmt=''
-cnt=0
-for (( i = 0; i < n; i++ )); do
-  fmt+=${PAL[$(( ${nes_mem[$(( soff + i ))]-0} & 0x3f ))]}
-  if (( ++cnt >= 4096 )); then printf "$fmt"; fmt=''; cnt=0; fi
-done
-[[ -n $fmt ]] && printf "$fmt"
-exit 0
-"#;
-
 dewasm_test_helper::library_add_e2e!(Bash, BASH_ADD_GLUE);
 dewasm_test_helper::wasi_import_override_e2e!(Bash, BASH_OVERRIDE_GLUE);
 dewasm_test_helper::stdio_capture_e2e!(Bash, BASH_STDIO_CAPTURE_GLUE);
@@ -807,18 +755,11 @@ dewasm_test_helper::toywasm_cowsay_e2e!(Bash, BASH_TOYWASM_GLUE, ultra);
 dewasm_test_helper::wasm3_cowsay_e2e!(Bash, BASH_WASM3_GLUE, ultra);
 
 dewasm_test_helper::doom_frame_e2e!(Bash, BASH_DOOM_FRAME_GLUE, ultra);
-// The `ultra` category: tens of seconds per tick locally.
-// A tick is `mem_init`'s own copy loop over the 41 KB ROM, then `agnes`'s per-frame interpretation.
-// The full 40-frame run takes ~20 minutes, well past the ~1-minute CI-runner line.
-// That is like the DOOM case above.
-// It was ~25 minutes before issue #117 moved the per-pixel frame composition out of the guest.
-dewasm_test_helper::nes_frame_e2e!(Bash, BASH_NES_FRAME_GLUE, ultra);
 
 dewasm_test_helper::shared_table_e2e!(Bash, BASH_SHARED_TABLE_GLUE);
 // The C-API cases run under Bash too.
 // A pointer is a decimal in `R0`, and guest memory is the `${P}mem` array.
 // That is all the plumbing these drives need.
-// The NES glue above already does the same in the other direction.
 // The artifacts are within reach as well.
 // All are at or below the size of the sqlite3-shell script Bash already runs.
 // All five stay in the `slow` category.

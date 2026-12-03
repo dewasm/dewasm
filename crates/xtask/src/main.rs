@@ -19,8 +19,6 @@ Commands:
         Run a WASI command on the embedded wasmtime, for the snapshot freshness suite.
     test-wasmtime-doom-frame
         Write the captured DOOM framebuffer to stdout as a binary P6 PPM.
-    test-wasmtime-nes-frame
-        Write the captured NES framebuffer to stdout as a binary P6 PPM.
     record-speed [filter] [--list] [--reps N] [--target-ms MS] [--timeout SECS]
         Run the cross-runtime benchmark suite and write a speed record to records/ (see docs/benchmarks/README.md).
     record-size
@@ -44,7 +42,6 @@ fn main() -> Result<()> {
         Some("update-snapshots") => xtask_snapshot::update_snapshots(args),
         Some("test-wasmtime-wasi") => xtask_snapshot::test_wasi(args),
         Some("test-wasmtime-doom-frame") => xtask_snapshot::test_doom_frame(),
-        Some("test-wasmtime-nes-frame") => xtask_snapshot::test_nes_frame(),
         Some("record-speed") => xtask_records::record_speed(args),
         Some("record-size") => xtask_records::record_size(args),
         Some("render-speed") => xtask_records::render_speed(args),

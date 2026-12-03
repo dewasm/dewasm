@@ -69,9 +69,9 @@ The `--smoke` self-check times 15 ticks.
 How much the game simulates per tick depends on the wall clock it reads.
 So the same binary reports anywhere from 9 to 66 ticks/sec across repeated runs.
 Nothing about the other frontends' rates transfers.
-`../python/` runs ~45 ticks/sec under PyPy, and `../../nes/codon/` runs ~400 frames/sec.
-Those are different interpreters on different modules.
-Carrying either over to this one would be a guess dressed as a measurement.
+`../python/` runs ~45 ticks/sec under PyPy.
+That is a different interpreter on the same module.
+Carrying it over to this one would be a guess dressed as a measurement.
 
 What was verified is the frontend's own logic.
 It was verified by compiling `main.codon` against a hand-written stub and driving that.

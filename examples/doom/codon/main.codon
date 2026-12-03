@@ -10,10 +10,10 @@ no `termios`, `select`, `tty` or `os.get_terminal_size`, so the terminal is
 driven through libc directly, and a host import is a `DoomRt.Fn` subclass rather
 than a closure.
 
-Unlike the NES module (../../nes/codon/), doom.wasm keeps its own tic schedule:
-it reads the wall clock through runtimeControl.timeInMilliseconds and advances
-game time at 35Hz from there, so the host loop does no pacing of its own and
-just ticks as fast as it can, the same as the Python frontend.
+doom.wasm keeps its own tic schedule: it reads the wall clock through
+runtimeControl.timeInMilliseconds and advances game time at 35Hz from there,
+so the host loop does no pacing of its own and just ticks as fast as it can,
+the same as the Python frontend.
 
 Run with --smoke for a headless self-check (no terminal takeover): it inits the
 game, ticks it 15 times, and writes the last frame to screenshot.ppm.

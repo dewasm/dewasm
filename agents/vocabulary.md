@@ -69,7 +69,7 @@ A general word such as `bug` works better with its kind: a crash, a wrong result
 
 | Words |
 | --- |
-| `acceptance`, `align`, `alternating`, `ambient`, `ambiguous`, `animated`, `archive`, `arithmetic`, `backslash`, `batch`, `browser`, `bug`, `calibrate`, `capitalize`, `checklist`, `circularity`, `coexist`, `compatible`, `console`, `contiguous`, `copyright`, `counterpart`, `curated`, `cursor`, `decimal`, `default`, `defer`, `dependency`, `deterministic`, `digit`, `directory`, `dividend`, `divisor`, `duplicate`, `elapse`, `exponent`, `fake`, `falsifiable`, `fatal`, `fetch`, `font`, `generic`, `incremental`, `indentation`, `innermost`, `interactive`, `interleave`, `interpolate`, `invalid`, `keyboard`, `laptop`, `launder`, `legacy`, `lone`, `median`, `megabytes`, `microsecond`, `milestone`, `millisecond`, `monotonic`, `nanosecond`, `nonexistent`, `numeric`, `opaque`, `optimistic`, `outermost`, `outright`, `outward`, `palette`, `pending`, `persist`, `pessimistic`, `placeholder`, `plumbing`, `populate`, `prefix`, `proleptic`, `quit`, `quotient`, `remainder`, `reproducible`, `roadmap`, `sanity`, `script`, `separator`, `slideshow`, `snippet`, `sparse`, `suffix`, `template`, `texture`, `timestamp`, `trademark`, `verify`, `width`, `workflow` |
+| `acceptance`, `align`, `alternating`, `ambient`, `ambiguous`, `archive`, `arithmetic`, `backslash`, `batch`, `browser`, `bug`, `calibrate`, `capitalize`, `checklist`, `circularity`, `coexist`, `compatible`, `console`, `contiguous`, `copyright`, `counterpart`, `curated`, `cursor`, `decimal`, `default`, `defer`, `dependency`, `deterministic`, `digit`, `directory`, `dividend`, `divisor`, `duplicate`, `elapse`, `exponent`, `fake`, `falsifiable`, `fatal`, `fetch`, `font`, `generic`, `incremental`, `indentation`, `innermost`, `interactive`, `interleave`, `interpolate`, `invalid`, `keyboard`, `laptop`, `launder`, `legacy`, `lone`, `median`, `megabytes`, `microsecond`, `milestone`, `millisecond`, `monotonic`, `nanosecond`, `nonexistent`, `numeric`, `opaque`, `optimistic`, `outermost`, `outright`, `outward`, `palette`, `pending`, `persist`, `pessimistic`, `placeholder`, `plumbing`, `populate`, `prefix`, `proleptic`, `quit`, `quotient`, `remainder`, `reproducible`, `roadmap`, `sanity`, `script`, `separator`, `slideshow`, `snippet`, `sparse`, `suffix`, `template`, `texture`, `timestamp`, `trademark`, `verify`, `width`, `workflow` |
 
 ### Terms of one context
 
@@ -130,7 +130,7 @@ A name that only starts a table cell is listed too, since the check reads it as 
 
 | Names |
 | --- |
-| `dewasm`, `Fedora`, `Fujinami`, `Hiroya`, `id`, `iNES`, `macOS`, `mruby`, `silicon`, `spaCy`, `textlint`, `wasm` |
+| `dewasm`, `Fedora`, `Fujinami`, `Hiroya`, `id`, `macOS`, `mruby`, `silicon`, `spaCy`, `textlint`, `wasm` |
 
 ## Excluded words
 
