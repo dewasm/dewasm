@@ -469,6 +469,7 @@ dependencies = [
  "dewasm-backend-python",
  "dewasm-backend-ruby",
  "dewasm-backend-spinel",
+ "dewasm-backend-vim9",
  "dewasm-core",
  "wat",
 ]
@@ -592,6 +593,19 @@ dependencies = [
  "anyhow",
  "dewasm-backend",
  "dewasm-backend-ruby",
+ "dewasm-core",
+ "dewasm-test-helper",
+ "regex",
+ "wast 263.0.0",
+ "wat",
+]
+
+[[package]]
+name = "dewasm-backend-vim9"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "dewasm-backend",
  "dewasm-core",
  "dewasm-test-helper",
  "regex",
@@ -2336,6 +2350,7 @@ dependencies = [
  "dewasm-backend-python",
  "dewasm-backend-ruby",
  "dewasm-backend-spinel",
+ "dewasm-backend-vim9",
  "dewasm-core",
 ]
 

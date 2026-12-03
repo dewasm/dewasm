@@ -18,7 +18,8 @@ That name is therefore fixed:
 - Perl names it `package Program`;
 - Go names it type `Program` in `package main`;
 - the Bash function prefix is `program_`;
-- the Emacs Lisp prefix is `program`.
+- the Emacs Lisp prefix is `program`;
+- a Vim9 script has no such name, since every name in it is local to the script.
 
 `--module-name` is a library-mode flag and is rejected together with `--mode standalone`.
 
@@ -58,6 +59,7 @@ They therefore come after `<program>`, whereas `wasmtime` consumes its own befor
 | Go | `go build -o prog prog.go` | `./prog [flags...] [args...]` |
 | Java | `javac Main.java` | `java Main [flags...] [args...]` |
 | Emacs Lisp | — | `emacs --batch -Q -l prog.el -- [flags...] [args...]` |
+| Vim9 script | — | `vim -N -u NONE -i NONE -n -X -es -S prog.vim -- [flags...] [args...]` |
 
 ## `argv`, environment, exit
 

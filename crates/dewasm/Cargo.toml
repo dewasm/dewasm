@@ -30,5 +30,6 @@ dewasm-backend-codon.workspace = true
 dewasm-backend-spinel.workspace = true
 dewasm-backend-perl.workspace = true
 dewasm-backend-elisp.workspace = true
+dewasm-backend-vim9.workspace = true
 dewasm-backend-go.workspace = true
 dewasm-backend-java.workspace = true

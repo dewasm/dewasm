@@ -1,9 +1,9 @@
 # DOOM on dewasm
 
-One DOOM, eight languages: the unmodified [`jacobenget/doom.wasm`](https://github.com/jacobenget/doom.wasm) v0.1.0 binary.
+One DOOM, nine languages: the unmodified [`jacobenget/doom.wasm`](https://github.com/jacobenget/doom.wasm) v0.1.0 binary.
 That binary is DOOM compiled to a single wasm module, with the shareware WAD embedded.
 Its host interface has ten functions.
-`dewasm --mode library` converts it, and nine native frontends across eight languages play it:
+`dewasm --mode library` converts it, and ten native frontends across nine languages play it:
 
 - [`go/`](go/): Go, rendering with [Ebitengine](https://github.com/hajimehoshi/ebiten)
 - [`java/`](java/): Java, rendering with Swing (plain JDK, zero dependencies)
@@ -23,6 +23,8 @@ Its host interface has ten functions.
   It runs ~0.7 ticks/sec, with no JIT and per-call depth accounting.
 - [`elisp/`](elisp/): Emacs Lisp, rendering a PPM image into an Emacs buffer.
   It runs ~4.5 ticks/sec as byte code.
+- [`vim9/`](vim9/): Vim9 script, the same terminal renderer inside a terminal Vim.
+  It runs ~1.7 ticks/sec as Vim's byte code.
 - [`bash/`](bash/): pure Bash, same terminal renderer.
   It takes ~2 minutes to boot and ~34 seconds per frame, an existence proof and likely a first.
   It is also available as a [single-file `doom.bash` Gist](https://gist.github.com/makenowjust/b1e9c2a585183f41a5f8f61b4bc9924c).

@@ -22,9 +22,10 @@ pub enum ModuleNameStyle {
     /// Only a Pascal input yields a conventional pair.
     Pascal,
     /// `sqlite3-shell` -> `sqlite3_shell`.
-    /// Bash only, whose prefix is the name in lower case.
+    /// Bash, whose prefix is the name in lower case.
     /// The `_` characters are what keep the prefix readable (`sqlite3_shell_`).
     /// Its glue constants already spell it that way.
+    /// Vim9 script too, whose module name is an identifier that `import` binds.
     Snake,
     /// `sqlite3-shell` -> `sqlite3-shell`.
     /// Emacs Lisp only, whose symbols are conventionally `-`-separated lower case words.
@@ -67,13 +68,13 @@ pub fn derive_module_name(style: ModuleNameStyle, kebab: &str) -> String {
 
 /// The style each backend's grammar wants, keyed by [`Backend::name`].
 /// So a backend gets the right one without restating it in every `BackendUnderTest` implementation.
-/// Bash is the lone snake case, and Emacs Lisp the lone kebab-case one.
+/// Bash and Vim9 script are the snake case ones, and Emacs Lisp the lone kebab-case one.
 /// Everything else reads best from Pascal.
 /// That includes Go, which builds its package *and* type name out of this one string.
 /// Unknown names (the Wasmtime stand-in, which never generates) take the majority style.
 pub fn module_name_style(backend: &str) -> ModuleNameStyle {
     match backend {
-        "bash" => ModuleNameStyle::Snake,
+        "bash" | "vim9" => ModuleNameStyle::Snake,
         "elisp" => ModuleNameStyle::Kebab,
         _ => ModuleNameStyle::Pascal,
     }
@@ -369,6 +370,7 @@ mod tests {
         }
         assert_eq!(module_name_style("bash"), ModuleNameStyle::Snake);
         assert_eq!(module_name_style("elisp"), ModuleNameStyle::Kebab);
+        assert_eq!(module_name_style("vim9"), ModuleNameStyle::Snake);
     }
 
     /// A name outside the documented kebab-case domain is a bug in the case table.

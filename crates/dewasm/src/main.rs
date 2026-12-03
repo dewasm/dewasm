@@ -12,6 +12,7 @@ use dewasm_backend_perl::PerlBackend;
 use dewasm_backend_python::PythonBackend;
 use dewasm_backend_ruby::RubyBackend;
 use dewasm_backend_spinel::SpinelBackend;
+use dewasm_backend_vim9::Vim9Backend;
 
 /// Translate a WebAssembly binary into source code of various languages.
 #[derive(Parser)]
@@ -20,7 +21,8 @@ struct Cli {
     /// Input file (.wasm binary or WAT text)
     input: PathBuf,
 
-    /// Target language: "ruby", "bash", "python", "perl", "go", "java", "codon", "spinel", "elisp".
+    /// Target language: "ruby", "bash", "python", "perl", "go", "java", "codon", "spinel", "elisp",
+    /// "vim9".
     #[arg(short, long)]
     target: String,
 
@@ -71,6 +73,7 @@ fn main() -> Result<()> {
         "spinel" => Box::new(SpinelBackend),
         "perl" => Box::new(PerlBackend),
         "elisp" => Box::new(ElispBackend),
+        "vim9" => Box::new(Vim9Backend),
         "go" => Box::new(GoBackend),
         "java" => Box::new(JavaBackend),
         other => bail!("unsupported target language: {other}"),
