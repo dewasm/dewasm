@@ -1,4 +1,4 @@
-//! Library-mode scenarios over hand-written `.wat` fixtures (`examples/wat/`).
+//! Library-mode scenarios over hand-written `.wat` files ([`Wat`]).
 //! These need per-language glue (Ruby method calls vs. Bash function calls against globals).
 //! That glue can't be shared, so it is *not* in the case data.
 //! Each backend crate passes a named glue constant to the per-case macro.
@@ -15,11 +15,11 @@
 use dewasm_backend::Mode;
 
 use crate::backend::BackendUnderTest;
-use crate::fixtures::{convert, examples_dir};
+use crate::fixtures::{convert, Wat};
 
 pub struct LibraryCase {
     pub name: &'static str,
-    pub wat: &'static str,
+    pub wat: Wat,
     /// The case's kebab-case name, converted per backend by [`BackendUnderTest::module_name`].
     /// The glue constants spell out that conversion's result (`prog` -> Ruby `Prog`, Bash `prog_`).
     pub module_name: &'static str,
@@ -33,7 +33,7 @@ pub struct LibraryCase {
 /// Every backend runs it (`library_add_e2e!`).
 pub const LIBRARY_ADD: LibraryCase = LibraryCase {
     name: "add",
-    wat: "add.wat",
+    wat: Wat::Example("add.wat"),
     module_name: "add",
     expect: "5\n0\n55\n",
 };
@@ -47,7 +47,7 @@ pub const LIBRARY_ADD: LibraryCase = LibraryCase {
 /// So every backend runs it (`wasi_import_override_e2e!`).
 pub const WASI_IMPORT_OVERRIDE: LibraryCase = LibraryCase {
     name: "wasi_import_override",
-    wat: "wasi_imports.wat",
+    wat: Wat::Fixture("wasi_imports.wat"),
     module_name: "prog",
     expect: "ok\n",
 };
@@ -63,7 +63,7 @@ pub const WASI_IMPORT_OVERRIDE: LibraryCase = LibraryCase {
 /// So `declare -p <p>wfds` is the same observable.
 pub const CUSTOM_WASI_PROVIDER: LibraryCase = LibraryCase {
     name: "custom_wasi_provider",
-    wat: "wasi_imports.wat",
+    wat: Wat::Fixture("wasi_imports.wat"),
     module_name: "prog",
     expect: "ok\nbundled wasi constructed: false\n",
 };
@@ -76,7 +76,7 @@ pub const CUSTOM_WASI_PROVIDER: LibraryCase = LibraryCase {
 /// Same participants as `CUSTOM_WASI_PROVIDER` (`partial_override_e2e!`).
 pub const PARTIAL_OVERRIDE: LibraryCase = LibraryCase {
     name: "partial_override_falls_back_to_bundled_wasi",
-    wat: "wasi_imports.wat",
+    wat: Wat::Fixture("wasi_imports.wat"),
     module_name: "prog",
     expect: "ok\nbundled wasi constructed: true\n",
 };
@@ -91,7 +91,7 @@ pub const PARTIAL_OVERRIDE: LibraryCase = LibraryCase {
 ///   Those are Perl's unlinked temporary file, Go's `os.Pipe`, and Bash's command substitution.
 pub const STDIO_CAPTURE: LibraryCase = LibraryCase {
     name: "wasi_stdio_capture",
-    wat: "hello.wat",
+    wat: Wat::Example("hello.wat"),
     module_name: "prog",
     expect: "Hello, WASI!\n",
 };
@@ -102,7 +102,7 @@ pub const STDIO_CAPTURE: LibraryCase = LibraryCase {
 pub fn run_library_case(lang: &dyn BackendUnderTest, case: &LibraryCase, glue: &str) {
     let code = convert(
         lang.backend(),
-        &examples_dir().join(case.wat),
+        &case.wat.path(),
         Mode::Library,
         &lang.module_name(case.module_name),
     );

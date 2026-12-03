@@ -110,7 +110,7 @@ impl BackendUnderTest for Go {
             let mut units = BTreeSet::new();
             let mut decls = Vec::new();
             for (wat, name) in modules {
-                let bytes = wat::parse_file(dewasm_test_helper::examples_dir().join(wat))
+                let bytes = wat::parse_file(dewasm_test_helper::wat_fixtures_dir().join(wat))
                     .expect("parse wat");
                 let module = dewasm_core::build_module(&bytes).expect("build IR");
                 let (src, u) = dewasm_backend_go::generate_program_with_units(&module, name)
@@ -139,7 +139,7 @@ impl BackendUnderTest for Go {
             for (wat, name) in modules {
                 let src = dewasm_test_helper::convert(
                     &GoBackend,
-                    &dewasm_test_helper::examples_dir().join(wat),
+                    &dewasm_test_helper::wat_fixtures_dir().join(wat),
                     Mode::Library,
                     name,
                 );
@@ -966,6 +966,8 @@ dewasm_test_helper::wasi_suite!(Go, Fs, GO_FS_GLUE);
 dewasm_test_helper::wasi_root_containment_e2e!(Go, GO_CONTAINMENT_GLUE);
 dewasm_test_helper::standalone_dir_e2e!(Go);
 dewasm_test_helper::standalone_env_e2e!(Go);
+dewasm_test_helper::cat_example_e2e!(Go);
+dewasm_test_helper::printenv_example_e2e!(Go);
 // Goroutine stacks start small and grow dynamically.
 // So 5000 guest frames need no special handling at the entrypoint.
 dewasm_test_helper::deep_recursion_e2e!(Go);

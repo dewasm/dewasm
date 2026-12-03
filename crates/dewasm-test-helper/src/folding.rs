@@ -5,7 +5,7 @@
 use dewasm_backend::Mode;
 
 use crate::backend::BackendUnderTest;
-use crate::fixtures::{convert, examples_dir};
+use crate::fixtures::{convert, Wat};
 
 /// Run the folded-temp-reuse case (`folded_temp_reuse_e2e!`).
 /// It converts `folded_temp_reuse.wat` in *standalone* mode and runs it.
@@ -17,7 +17,7 @@ use crate::fixtures::{convert, examples_dir};
 pub fn run_folded_temp_reuse(lang: &dyn BackendUnderTest) {
     let src = convert(
         lang.backend(),
-        &examples_dir().join("folded_temp_reuse.wat"),
+        &Wat::Fixture("folded_temp_reuse.wat").path(),
         Mode::Standalone,
         "folded_temp_reuse",
     );

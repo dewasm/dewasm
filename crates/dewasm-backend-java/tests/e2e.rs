@@ -107,7 +107,7 @@ impl BackendUnderTest for Java {
         if shared_runtime {
             let mut units = std::collections::BTreeSet::new();
             for (wat, name) in modules {
-                let bytes = wat::parse_file(dewasm_test_helper::examples_dir().join(wat))
+                let bytes = wat::parse_file(dewasm_test_helper::wat_fixtures_dir().join(wat))
                     .expect("parse wat");
                 let module = dewasm_core::build_module(&bytes).expect("build IR");
                 let (src, u) = dewasm_backend_java::generate_program_with_units(&module, name)
@@ -130,7 +130,7 @@ impl BackendUnderTest for Java {
                     dir.join(format!("{name}.java")),
                     dewasm_test_helper::convert(
                         &JavaBackend,
-                        &dewasm_test_helper::examples_dir().join(wat),
+                        &dewasm_test_helper::wat_fixtures_dir().join(wat),
                         dewasm_backend::Mode::Library,
                         name,
                     ),
@@ -934,6 +934,8 @@ dewasm_test_helper::wasi_suite!(Java, Fs, JAVA_FS_GLUE);
 dewasm_test_helper::wasi_root_containment_e2e!(Java, JAVA_CONTAINMENT_GLUE);
 dewasm_test_helper::standalone_dir_e2e!(Java);
 dewasm_test_helper::standalone_env_e2e!(Java);
+dewasm_test_helper::cat_example_e2e!(Java);
+dewasm_test_helper::printenv_example_e2e!(Java);
 // Linux CI's 1 MiB default main-thread stack is marginal for 5000 guest frames.
 // So the standalone entrypoint runs the guest on a dedicated 64 MiB thread.
 // This mirrors what Python does.

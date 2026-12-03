@@ -49,7 +49,7 @@ impl BackendUnderTest for Python {
             let mut units = std::collections::BTreeSet::new();
             let mut classes = Vec::new();
             for (wat, name) in modules {
-                let bytes = wat::parse_file(dewasm_test_helper::examples_dir().join(wat))
+                let bytes = wat::parse_file(dewasm_test_helper::wat_fixtures_dir().join(wat))
                     .expect("parse wat");
                 let module = dewasm_core::build_module(&bytes).expect("build IR");
                 let (src, u) = dewasm_backend_python::generate_class_with_units(
@@ -83,7 +83,7 @@ impl BackendUnderTest for Python {
                     dir.join(format!("{stem}.py")),
                     dewasm_test_helper::convert(
                         &PythonBackend,
-                        &dewasm_test_helper::examples_dir().join(wat),
+                        &dewasm_test_helper::wat_fixtures_dir().join(wat),
                         Mode::Library,
                         name,
                     ),
@@ -642,6 +642,8 @@ dewasm_test_helper::wasi_suite!(Python, Fs, PYTHON_FS_GLUE);
 dewasm_test_helper::wasi_root_containment_e2e!(Python, PYTHON_CONTAINMENT_GLUE);
 dewasm_test_helper::standalone_dir_e2e!(Python);
 dewasm_test_helper::standalone_env_e2e!(Python);
+dewasm_test_helper::cat_example_e2e!(Python);
+dewasm_test_helper::printenv_example_e2e!(Python);
 // The standalone entrypoint's handling of deep recursion (issue #31).
 dewasm_test_helper::deep_recursion_e2e!(Python);
 dewasm_test_helper::folded_temp_reuse_e2e!(Python);

@@ -56,7 +56,7 @@ impl BackendUnderTest for Perl {
             let mut units = std::collections::BTreeSet::new();
             let mut pkgs = Vec::new();
             for (wat, name) in modules {
-                let bytes = wat::parse_file(dewasm_test_helper::examples_dir().join(wat))
+                let bytes = wat::parse_file(dewasm_test_helper::wat_fixtures_dir().join(wat))
                     .expect("parse wat");
                 let module = dewasm_core::build_module(&bytes).expect("build IR");
                 let (src, u) = dewasm_backend_perl::generate_package_with_units(
@@ -86,7 +86,7 @@ impl BackendUnderTest for Perl {
                     &name.to_lowercase(),
                     dewasm_test_helper::convert(
                         &PerlBackend,
-                        &dewasm_test_helper::examples_dir().join(wat),
+                        &dewasm_test_helper::wat_fixtures_dir().join(wat),
                         Mode::Library,
                         name,
                     ),
@@ -588,6 +588,8 @@ dewasm_test_helper::wasi_suite!(Perl, Fs, PERL_FS_GLUE);
 dewasm_test_helper::wasi_root_containment_e2e!(Perl, PERL_CONTAINMENT_GLUE);
 dewasm_test_helper::standalone_dir_e2e!(Perl);
 dewasm_test_helper::standalone_env_e2e!(Perl);
+dewasm_test_helper::cat_example_e2e!(Perl);
+dewasm_test_helper::printenv_example_e2e!(Perl);
 // Perl recursion is heap-allocated (no host stack to overflow).
 // The case checks that the entrypoint still surfaces `proc_exit(42)` through deep guest recursion.
 dewasm_test_helper::deep_recursion_e2e!(Perl);

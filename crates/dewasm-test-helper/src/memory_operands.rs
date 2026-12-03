@@ -5,7 +5,7 @@
 use dewasm_backend::Mode;
 
 use crate::backend::BackendUnderTest;
-use crate::fixtures::{convert, examples_dir};
+use crate::fixtures::{convert, Wat};
 
 /// Run the memory-operand-wrap case (`memory_operand_wrap_e2e!`).
 /// It converts `memory_operand_wrap.wat` in *standalone* mode and runs it.
@@ -17,7 +17,7 @@ use crate::fixtures::{convert, examples_dir};
 pub fn run_memory_operand_wrap(lang: &dyn BackendUnderTest) {
     let src = convert(
         lang.backend(),
-        &examples_dir().join("memory_operand_wrap.wat"),
+        &Wat::Fixture("memory_operand_wrap.wat").path(),
         Mode::Standalone,
         "memory_operand_wrap",
     );

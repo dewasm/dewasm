@@ -161,7 +161,7 @@ pub trait BackendUnderTest: Sync {
     /// Return the *driver preamble*: the source that loads those files in the host language.
     /// The runner appends the case glue to that preamble.
     /// It runs the result from `dir` through [`Self::run_in_dir`].
-    /// `modules` is `(wat filename in examples/wat, class/type name)` pairs.
+    /// `modules` is `(wat filename in wat_fixtures_dir, class/type name)` pairs.
     /// `shared_runtime` selects the linkage.
     /// `true` emits every module against ONE shared runtime, written out as its own file too.
     /// So an imported table can cross modules: the `shared_table` case.

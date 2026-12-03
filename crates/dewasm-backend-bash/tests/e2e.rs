@@ -68,7 +68,7 @@ impl BackendUnderTest for Bash {
                         &name.to_lowercase(),
                         dewasm_test_helper::convert(
                             &BashBackend,
-                            &dewasm_test_helper::examples_dir().join(wat),
+                            &dewasm_test_helper::wat_fixtures_dir().join(wat),
                             dewasm_backend::Mode::Library,
                             name,
                         ),
@@ -80,8 +80,8 @@ impl BackendUnderTest for Bash {
         let mut units = BTreeSet::new();
         let mut decls = Vec::new();
         for (wat, name) in modules {
-            let bytes =
-                wat::parse_file(dewasm_test_helper::examples_dir().join(wat)).expect("parse wat");
+            let bytes = wat::parse_file(dewasm_test_helper::wat_fixtures_dir().join(wat))
+                .expect("parse wat");
             let module = dewasm_core::build_module(&bytes).expect("build IR");
             let prefix = dewasm_backend_bash::func_prefix(name);
             let (src, u) = dewasm_backend_bash::generate_module_with_units(&module, &prefix, false)
@@ -705,6 +705,8 @@ dewasm_test_helper::wasi_suite!(Bash, Fs, BASH_FS_GLUE);
 dewasm_test_helper::wasi_root_containment_e2e!(Bash, BASH_CONTAINMENT_GLUE);
 dewasm_test_helper::standalone_dir_e2e!(Bash);
 dewasm_test_helper::standalone_env_e2e!(Bash);
+dewasm_test_helper::cat_example_e2e!(Bash);
+dewasm_test_helper::printenv_example_e2e!(Bash);
 // The standalone entrypoint already raises the process's stack-size limit before guest code runs.
 // That covers 5000 guest frames too.
 dewasm_test_helper::deep_recursion_e2e!(Bash);
