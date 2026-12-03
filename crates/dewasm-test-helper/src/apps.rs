@@ -72,20 +72,6 @@ pub const SQLITE3_SHELL: AppCase = AppCase {
     expect_code: 0,
 };
 
-/// The same script on `cache/sqlite3-mod.wasm`.
-/// That shell is built with the hot VDBE opcode bodies split into their own functions.
-/// The patch is `examples/apps/src/sqlite3-vdbe-split.patch`.
-/// The split is a code-shape change only.
-/// So this case takes the stock shell's snapshot as its expectation.
-/// The two artifacts must print the same bytes.
-pub const SQLITE3_MOD_SHELL: AppCase = AppCase {
-    name: "sqlite3-mod",
-    args: SQLITE3_SHELL.args,
-    stdin: SQLITE3_SHELL.stdin,
-    expect_stdout: SQLITE3_SHELL.expect_stdout,
-    expect_code: SQLITE3_SHELL.expect_code,
-};
-
 /// CRuby packed by `wasi-vfs`: `cache/ruby.wasm`, its standard library embedded at guest `/usr`.
 /// `wasi-vfs pack` embeds it, and this is ruby.wasm's intended self-contained distribution shape.
 /// It needs no preopens: a `require` from the standard library proves the embedded VFS serves it.

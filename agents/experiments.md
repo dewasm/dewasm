@@ -368,6 +368,9 @@ Splitting hot opcodes out of SQLite's interpreter in the C source wins 9.4% unde
   The artifacts are at `/tmp/vdbe_{stock,split}*.rb`.
   The build recipe in the repository is untouched.
   Adopting this needs both the C patch and the `wasm-opt --no-inline` change.
+- **Adopted, then removed**: the `sqlite3-mod` build and its `app/sqlite3_mod_query` benchmark.
+  They were removed on 2026-12-04, because the patch could not be kept up.
+  The program that made it was lost, so each new SQLite version meant redoing the split by hand.
   It also needs a decision about what the benchmark then claims to measure.
 
 ## `float-bits-scratch` (2026-08-21)

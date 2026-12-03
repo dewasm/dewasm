@@ -14,6 +14,8 @@ Every snapshot passed unchanged against the rebuilt artifacts.
 [Decision 101](101-tool-versions-in-mise.md) replaced the install policy.
 `mise.toml` now states the SDK version and sets `WASI_SDK_PATH`, for local development and for CI.
 The choice of `wasi-sdk`, the variable, `--no-wasm-opt`, and the stamp all stand.
+The sqlite3-mod build and its VDBE split patch were removed on 2026-12-04.
+`--no-wasm-opt` stays for the `dwarf-fixture`, whose DWARF that pass would drop.
 
 ## Context
 
@@ -54,7 +56,7 @@ Concretely:
   It also documents the version (`docs/testing.md`).
 - Every build passes `--no-wasm-opt`.
   Otherwise the `wasi-sdk` Clang driver runs a `wasm-opt` found on `PATH` over the linked module.
-  That uncontrolled pass stripped the name section the sqlite3-mod check needs.
+  That uncontrolled pass stripped the name section the sqlite3-mod check needed.
   It also re-inlined the module's split functions.
   The only `wasm-opt` pass is `wasm_opt_inplace` ([decision 39](39-running-wasm-opt.md)).
 - Each stamp key folds in `wasi_sdk_stamp` (`cc:wasi-sdk`), the toolchain's identity and not its version.
