@@ -17,7 +17,8 @@ That name is therefore fixed:
 - the module class is `Program` in Ruby, Python, and Java;
 - Perl names it `package Program`;
 - Go names it type `Program` in `package main`;
-- the Bash function prefix is `program_`.
+- the Bash function prefix is `program_`;
+- the Emacs Lisp prefix is `program`.
 
 `--module-name` is a library-mode flag and is rejected together with `--mode standalone`.
 
@@ -56,6 +57,7 @@ They therefore come after `<program>`, whereas `wasmtime` consumes its own befor
 | Bash | — | `bash prog.sh [flags...] [args...]` |
 | Go | `go build -o prog prog.go` | `./prog [flags...] [args...]` |
 | Java | `javac Main.java` | `java Main [flags...] [args...]` |
+| Emacs Lisp | — | `emacs --batch -Q -l prog.el -- [flags...] [args...]` |
 
 ## `argv`, environment, exit
 

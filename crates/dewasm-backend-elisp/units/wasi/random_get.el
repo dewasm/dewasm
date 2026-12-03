@@ -1,0 +1,5 @@
+(defun Rt-wasi-random_get (buf len)
+  (let ((m (symbol-value Rt-wasi-memory)))
+    (dotimes (i len)
+      (aset m (+ buf i) (random 256)))
+    0))

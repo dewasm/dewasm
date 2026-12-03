@@ -1,0 +1,15 @@
+;; requires: rt/load-i32, rt/store-i32, wasi/write
+(defun Rt-wasi-fd_write (fd iovs count nwritten)
+  (if (not (memq fd '(1 2)))
+      8
+    (let ((m (symbol-value Rt-wasi-memory))
+          (chunks nil)
+          (total 0))
+      (dotimes (i count)
+        (let ((p (Rt-load-i32 m (+ iovs (* 8 i))))
+              (len (Rt-load-i32 m (+ iovs (* 8 i) 4))))
+          (push (substring m p (+ p len)) chunks)
+          (setq total (+ total len))))
+      (Rt-wasi-write fd (apply #'concat (nreverse chunks)))
+      (Rt-store-i32 m nwritten total)
+      0)))
