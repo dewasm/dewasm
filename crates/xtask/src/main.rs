@@ -14,7 +14,7 @@ Commands:
     update-support-docs
         Regenerate docs/support.md from the backends' capability declarations.
     update-snapshots [filter]
-        Regenerate the checked-in execution snapshots under examples/apps/snapshots/ whose name contains the filter.
+        Regenerate the checked-in execution snapshots under crates/dewasm-test-helper/snapshots/ whose name contains the filter.
     test-wasmtime-wasi [--dir HOST::GUEST]... [--env K=V]... <wasm> [args...]
         Run a WASI command on the embedded wasmtime, for the snapshot freshness suite.
     test-wasmtime-doom-frame

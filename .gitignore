@@ -1,5 +1,6 @@
 /target
 /examples/apps/cache/
+/examples/apps/out/
 /crates/xtask-text-check/cache/
 /mise.local.toml
 /mise.*.local.toml

@@ -1,6 +1,6 @@
 //! The DOOM framebuffer-snapshot oracle.
 //! It runs the *original* `doom.wasm` under the `wasmtime` crate with the deterministic contract.
-//! It writes the rendered frame to `examples/apps/snapshots/doom_frame.ppm`.
+//! It writes the rendered frame to `crates/dewasm-test-helper/snapshots/doom_frame.ppm`.
 //! `wasmtime` lives here, in development tooling, not in `dewasm-test-helper`.
 //! The per-backend comparison never needs an embedder, only the committed snapshot this produces.
 

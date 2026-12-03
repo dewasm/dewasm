@@ -74,7 +74,7 @@ Run it with `--features slow_test`.
 
 - *File I/O* (`qjs_file_io`): the `qjs:std` module writes a file, reads it back, and prints it.
   The test asserts the guest `stdout` snapshot **and** the host-side file content.
-  Fixture: `examples/apps/fixtures/qjs_file_io.js`.
+  Fixture: `crates/dewasm-test-helper/fixtures/apps/qjs_file_io.js`.
 
 **REPL.**
 QuickJS's built-in interactive REPL is not byte-stable over a pipe.
@@ -99,7 +99,7 @@ The `qjs_repl_pty` case (`qjs_repl_pty_e2e!`) does three things:
 - it compares the terminal output, ANSI escapes and all, to a snapshot.
 
 The pseudo-terminal comes from `crates/dewasm-test-helper/src/pty.rs` (`portable-pty`).
-The snapshot is `examples/apps/snapshots/qjs_repl_interactive.transcript`.
+The snapshot is `crates/dewasm-test-helper/snapshots/qjs_repl_interactive.transcript`.
 It was captured from `wasmtime`.
 The `wasmtime_test`-conditional `qjs_repl_interactive_snapshot` freshness test re-checks it.
 
@@ -178,7 +178,8 @@ The build uses `cargo build --release --target wasm32-wasip1`.
 It uses default features, which already exclude pcre2.
 So it needs no changes.
 Audit: baseline only after the `wasm-opt` pass¹¹, in scope.
-The `rg_search` case searches the committed fixture tree `examples/apps/fixtures/rg/` recursively.
+The `rg_search` case searches a committed fixture tree recursively.
+The tree is `crates/dewasm-test-helper/fixtures/apps/rg/`.
 The tree is staged into a temporary directory and preopened at `/work`.
 The case asserts the guest `stdout` is byte-identical to the `wasmtime --dir` snapshot.
 `--sort path` forces `ripgrep`'s otherwise-parallel walk into a single deterministic order.
@@ -204,7 +205,7 @@ Go and Java prove the binary stdio path exact through compiled output too.
 There are two cases:
 
 - *compress*: `stdin` text → `.gz` on `stdout`, byte-identical to the `wasmtime` snapshot.
-  The snapshot is `examples/apps/snapshots/minigzip_compress.gz`.
+  The snapshot is `crates/dewasm-test-helper/snapshots/minigzip_compress.gz`.
 - *round trip*: `minigzip` then `minigzip -d` → original, self-checking.
 
 `zlib`'s `.gz` stream is deterministic here (`mtime` 0, OS byte 3).

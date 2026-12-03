@@ -892,7 +892,7 @@ macro_rules! exiftool_extract_e2e {
 /// `$glue` is a named `&str` constant in the backend crate.
 /// It provides the ten imports and the self-advancing synthetic clock.
 /// It also provides the P6-PPM framebuffer dump.
-/// The test then diffs `stdout` against `examples/apps/snapshots/doom_frame.ppm`.
+/// The test then diffs `stdout` against `crates/dewasm-test-helper/snapshots/doom_frame.ppm`.
 /// The speed follows the backend's convention for a comparably heavy execution case.
 /// It is `slow` by default, for every backend but Bash, like the `qjs`/SQLite e2e.
 /// Bash passes `ultra`: its run is minutes, like the Bash `qjs` REPL pseudo-terminal case.

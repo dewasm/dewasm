@@ -1,4 +1,4 @@
-//! Snapshot freshness: re-validates the checked-in `examples/apps/snapshots/` against Wasmtime.
+//! Snapshot freshness: checks this crate's `snapshots/` against Wasmtime again.
 //! It goes through the same shared app, `gzip`, and file system runners every backend uses.
 //! The per-backend `apps`/`gzip`/`fs_apps` suites cover the other half.
 //! That half is generated output vs. snapshot.

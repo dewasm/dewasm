@@ -1,0 +1,28 @@
+import sys
+
+_i = Libpcap(Dict[str, Dict[str, LibpcapRt.Extern]](), List[str](), Dict[str, str](), Dict[str, str]())
+_i.exports["_initialize"].fn.invoke(List[LibpcapRt.Val]())
+
+def _c(name: str, a: List[LibpcapRt.Val]) -> List[LibpcapRt.Val]:
+    return _i.exports[name].fn.invoke(a)
+
+def _v(x: int) -> LibpcapRt.Val:
+    return LibpcapRt.Val.of_i32(UInt[32](x))
+
+def _cstr(s: str) -> int:
+    p = int(_c("malloc", [_v(len(s) + 1)])[0].i32())
+    str.memcpy(_i.m.data + p, Ptr[byte](s.c_str().as_byte()), len(s))
+    _i.m.data[p + len(s)] = byte(0)
+    return p
+
+_prog = int(_c("compile_filter", [_v(_cstr(sys.argv[1])), _v(1), _v(65535)])[0].i32())
+assert _prog != 0, "compile failed"
+_n = int(_i.m.i32_load(_prog))
+for _k in range(_n):
+    _base = _prog + 4 + _k * 8
+    _code = int(_i.m.i32_load16_u(_base))
+    _jt = int(_i.m.data[_base + 2])
+    _jf = int(_i.m.data[_base + 3])
+    _kk = int(_i.m.i32_load(_base + 4))
+    print(str(_code) + " " + str(_jt) + " " + str(_jf) + " " + str(_kk))
+_c("free", [_v(_prog)])

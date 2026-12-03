@@ -1,7 +1,7 @@
 //! End-to-end cases over real-world apps (examples/apps/).
 //! Each case converts a cached app with a backend.
 //! It requires byte-identical `stdout` and exit status against a snapshot output.
-//! The snapshot was captured once from Wasmtime and checked into `examples/apps/snapshots/`.
+//! The snapshot was captured once from Wasmtime and checked into this crate's `snapshots/`.
 //! Running these does not itself need `wasmtime` installed.
 //!
 //! Missing requirements fail the test, they don't skip it.
@@ -34,7 +34,7 @@ pub const COWSAY_ARGS: AppCase = AppCase {
     name: "cowsay",
     args: &["Hello", "from", "dewasm!"],
     stdin: "",
-    expect_stdout: include_str!("../../../examples/apps/snapshots/cowsay_args.stdout"),
+    expect_stdout: include_str!("../snapshots/cowsay_args.stdout"),
     expect_code: 0,
 };
 
@@ -42,7 +42,7 @@ pub const COWSAY_STDIN: AppCase = AppCase {
     name: "cowsay",
     args: &[],
     stdin: "moo via stdin\n",
-    expect_stdout: include_str!("../../../examples/apps/snapshots/cowsay_stdin.stdout"),
+    expect_stdout: include_str!("../snapshots/cowsay_stdin.stdout"),
     expect_code: 0,
 };
 
@@ -55,7 +55,7 @@ pub const QJS_EVAL: AppCase = AppCase {
         r#"console.log("2^16 =", Math.pow(2, 16)); console.log(JSON.stringify([3,1,2].sort()));"#,
     ],
     stdin: "",
-    expect_stdout: include_str!("../../../examples/apps/snapshots/qjs.stdout"),
+    expect_stdout: include_str!("../snapshots/qjs.stdout"),
     expect_code: 0,
 };
 
@@ -68,7 +68,7 @@ pub const SQLITE3_SHELL: AppCase = AppCase {
             INSERT INTO users (name) VALUES (\"alice\"), (\"bob\"), (\"carol\");\n\
             SELECT id, upper(name) FROM users WHERE id >= 2;\n\
             SELECT count(*), avg(id) FROM users;\n",
-    expect_stdout: include_str!("../../../examples/apps/snapshots/sqlite3_shell.stdout"),
+    expect_stdout: include_str!("../snapshots/sqlite3_shell.stdout"),
     expect_code: 0,
 };
 
@@ -177,7 +177,7 @@ pub fn capture_app_stdout(lang: &dyn BackendUnderTest, case: &AppCase) -> Vec<u8
 }
 
 /// Rerun the `gzip` *compress* case under `lang` and return its raw compressed `stdout`.
-/// Those are the bytes for `examples/apps/snapshots/minigzip_compress.gz`.
+/// Those are the bytes for `crates/dewasm-test-helper/snapshots/minigzip_compress.gz`.
 /// Fails loud on a missing cache or a nonzero exit.
 pub fn capture_gzip_compress(lang: &dyn BackendUnderTest) -> Vec<u8> {
     let wasm_path = apps_cache_dir().join("minigzip.wasm");
@@ -216,7 +216,7 @@ pub fn run_slow_app_case(lang: &dyn BackendUnderTest, case: &AppCase) {
 ///
 /// * *compress*: feed a fixed text input on `stdin`.
 ///   Require the compressed `stdout` to be byte-identical to the snapshot captured from `wasmtime`.
-///   That snapshot is `examples/apps/snapshots/minigzip_compress.gz`.
+///   That snapshot is `crates/dewasm-test-helper/snapshots/minigzip_compress.gz`.
 ///   `zlib`'s `.gz` stream is deterministic here (`mtime` 0, OS byte 3), so equality is stable.
 /// * *round trip*: compress, then decompress that output with `-d`.
 ///   Require the result to equal the original input.

@@ -66,7 +66,8 @@ The file contains **only** these items:
 - named glue string constants:
   - the library glue;
   - the WASI-filesystem template;
-  - the file system app and C-API driver glue;
+  - the file system app glue;
+  - the C-API drivers, each an `include_str!` of a file in `examples/apps/drivers/`;
   - the multi-module glue with its `compose_modules`/`run_in_dir` implementations;
 - macro calls.
 
@@ -93,13 +94,16 @@ Each is driven by its own per-case macro (`qjs_file_io_e2e!` … `cruby_hello_e2
 The C-API drives live in `apps_capi.rs`.
 They run via `pcap_compile_e2e!` and the related macros.
 The QuickJS REPL is covered separately, under a real pseudo-terminal (see below).
-Each backend supplies only a named glue string constant per case.
+Each backend supplies only a named glue string constant per file system case.
 The constant writes the class name, `argv`, environment, and preopen *guest* paths literally.
 The runtime host paths in it are substituted from `{scratch}`/`{cache}` placeholders.
+A C-API case takes its driver from `examples/apps/drivers/<app>.<extension>` instead.
+`examples/apps/run.sh` runs the same file, so a driver takes its input from its arguments.
+The case states the arguments, and the runner fills the placeholders in them.
 Most backends call every one of these cases, some in the `ultra` category.
 Spinel calls none of them, and Codon and Bash leave out the cases of the largest apps.
 
-The committed driver fixtures (the `.js` scripts) live in `examples/apps/fixtures/`.
+The committed script fixtures (the `.js` scripts) live in `crates/dewasm-test-helper/fixtures/apps/`.
 The file system app snapshots are still captured from `wasmtime`.
 The C-API drives have no snapshot, since their results live in guest memory.
 Each of those drives therefore checks against a fixed string.
@@ -126,7 +130,8 @@ The REASON comment at each missing callsite gives the measurement.
 With no script argument, `qjs` enters the interactive line editor.
 The pseudo-terminal comes from `crates/dewasm-test-helper/src/pty.rs` and `portable-pty`.
 The case requires its output, ANSI escapes and all, to be byte-identical to Wasmtime's.
-Wasmtime's output is checked in as `examples/apps/snapshots/qjs_repl_interactive.transcript`.
+Wasmtime's output is checked in as `qjs_repl_interactive.transcript`.
+It sits in `crates/dewasm-test-helper/snapshots/`.
 `qjs` only enters that path when `fd_fdstat_get` on `stdin` reports a character device.
 A pipe does not report one, so a pseudo-terminal is required.
 The scripted session is *prompt-driven*: each line is sent only after the `qjs > ` prompt reappears.

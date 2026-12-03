@@ -33,3 +33,6 @@ dewasm-backend-elisp.workspace = true
 dewasm-backend-vim9.workspace = true
 dewasm-backend-go.workspace = true
 dewasm-backend-java.workspace = true
+
+[dev-dependencies]
+dewasm-test-helper.workspace = true

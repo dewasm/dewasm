@@ -279,133 +279,17 @@ except CrubyRt.Exit:
     pass
 "#;
 
-// C-API drive glue: `malloc`/pointer plumbing via the artifact's runtime Memory.
-// Only the ExifTool case uses {scratch}, for the image it stages.
+// C-API drivers: the programs `examples/apps/run.sh` appends to a library app.
+// No Wasmtime snapshot exists, because the results live in guest memory.
+// So each drive's output is stated in the shared case constant.
 
-/// `libpcap` BPF filter compilation.
-/// Drive `compile_filter` on "tcp port 80" (`DLT_EN10MB`, `snaplen` 65535).
-/// Then walk the serialized program in guest memory.
-/// Its layout is `[u32 bf_len][bf_len × {u16 code; u8 jt; u8 jf; u32 k}]`.
-/// Each instruction is printed as `code jt jf k`.
-const PYTHON_PCAP_COMPILE: &str = r#"
-inst = Libpcap({})
-inst.invoke("_initialize")
-mem = inst.memory
+const PYTHON_PCAP_COMPILE: &str = include_str!("../../../examples/apps/drivers/pcap.py");
 
+const PYTHON_TREESITTER_PARSE: &str = include_str!("../../../examples/apps/drivers/tree-sitter.py");
 
-def cstr(s):
-    b = s.encode("utf-8") + b"\x00"
-    p = inst.invoke("malloc", len(b))
-    mem.init(p, b, 0, len(b))
-    return p
+const PYTHON_ZEROPERL_EVAL: &str = include_str!("../../../examples/apps/drivers/perl.py");
 
-
-prog = inst.invoke("compile_filter", cstr("tcp port 80"), 1, 65535)
-assert prog != 0, "compile failed"
-n = mem.iwl(prog)
-for i in range(n):
-    base = prog + 4 + i * 8
-    code = mem.uwlh(base)
-    jt = mem.uwlb(base + 2)
-    jf = mem.uwlb(base + 3)
-    k = mem.iwl(base + 4)
-    print("%d %d %d %d" % (code, jt, jf, k))
-inst.invoke("free", prog)
-print("BPF-OK")
-"#;
-
-/// tree-sitter JSON parse: drive `parse_source` on the fixed snippet `{"key": [1, true, null]}`.
-/// Then print the parse tree's S-expression from guest memory.
-/// The S-expression is a NUL-terminated C string from `malloc`.
-const PYTHON_TREESITTER_PARSE: &str = r#"
-inst = Treesitter({})
-inst.invoke("_initialize")
-mem = inst.memory
-
-
-def cstr(s):
-    b = s.encode("utf-8") + b"\x00"
-    p = inst.invoke("malloc", len(b))
-    mem.init(p, b, 0, len(b))
-    return p
-
-
-src = '{"key": [1, true, null]}'
-b = src.encode("utf-8")
-r = inst.invoke("parse_source", cstr(src), len(b))
-assert r != 0, "parse failed"
-end = mem.data.index(0, r)
-print(mem.read_string(r, end - r).decode("utf-8"))
-inst.invoke("free", r)
-print("TS-OK")
-"#;
-
-/// `zeroperl` Perl-5.42 `eval` (issue #67).
-/// Instantiate the reactor with a zero-returning `env.call_host_function` import stub.
-/// The stub is only called when the guest registers host callbacks; this program registers none.
-/// The reactor also gets a `/dev/null` preopen (`zeroperl_init` returns 1 without it).
-/// Then run `_initialize` → `zeroperl_init` → `malloc` + copy a Perl program into guest memory.
-/// After that come `zeroperl_eval` → `zeroperl_flush`.
-/// The program is a regular expression capture and a `printf`, so its `stdout` is deterministic.
-/// The Perl source is a raw byte literal: its backslash escapes belong to Perl, not to Python.
-const PYTHON_ZEROPERL_EVAL: &str = r#"
-inst = Zeroperl(
-    {"env": {"call_host_function": lambda a, b, c: 0}},
-    preopens={"/dev/null": "/dev/null"},
-)
-inst.invoke("_initialize")
-rc = inst.invoke("zeroperl_init")
-assert rc == 0, "zeroperl_init rc=%d" % rc
-mem = inst.memory
-
-prog = rb"""my $s = "hello world 42";
-if ($s =~ /(\w+)\s+(\w+)\s+(\d+)/) {
-  printf("m=%s|%s|%d sum=%d\n", $1, $2, $3, $3 + 8);
-}
-""" + b"\x00"
-ptr = inst.invoke("malloc", len(prog))
-mem.init(ptr, prog, 0, len(prog))
-inst.invoke("zeroperl_eval", ptr, 0, 0, 0)
-inst.invoke("zeroperl_flush")
-"#;
-
-/// ExifTool on `zeroperl` (issue #70): the flattened `exiftool` CLI driver.
-/// The driver is `{cache}/exiftool-lib/exiftool`, preopened at `/work`.
-/// It runs on the same `cache/zeroperl.wasm` reactor.
-/// The reactor's SFS blob embeds the `Image::ExifTool` module tree.
-/// So `use Image::ExifTool` resolves in-guest with no module preopen.
-/// Instantiated like [`PYTHON_ZEROPERL_EVAL`].
-/// That is the `call_host_function` stub + a `/dev/null` preopen.
-/// It also preopens the staged image at `/img`.
-/// The Perl driver snippet sets `@ARGV`/`$0` and `do`es the script.
-/// It first overrides `CORE::GLOBAL::exit` to a `die`.
-/// So ExifTool's terminal `exit` unwinds back into `eval_pv` instead of tripping `proc_exit`.
-/// Then `zeroperl_flush` pushes ExifTool's buffered `stdout` out through file descriptor 1.
-/// Only deterministic tags are requested (`-S -Make -Model -DateTimeOriginal`).
-const PYTHON_EXIFTOOL: &str = r#"
-inst = Zeroperl(
-    {"env": {"call_host_function": lambda a, b, c: 0}},
-    preopens={
-        "/dev/null": "/dev/null",
-        "/work": "{cache}/exiftool-lib",
-        "/img": "{scratch}",
-    },
-)
-inst.invoke("_initialize")
-rc = inst.invoke("zeroperl_init")
-assert rc == 0, "zeroperl_init rc=%d" % rc
-mem = inst.memory
-
-driver = rb"""BEGIN { *CORE::GLOBAL::exit = sub (;$) { die "zeroperl_exit\n" }; }
-@ARGV = ('-S', '-Make', '-Model', '-DateTimeOriginal', '/img/exif_fixture.jpg');
-$0 = '/work/exiftool';
-do '/work/exiftool';
-""" + b"\x00"
-ptr = inst.invoke("malloc", len(driver))
-mem.init(ptr, driver, 0, len(driver))
-inst.invoke("zeroperl_eval", ptr, 0, 0, 0)
-inst.invoke("zeroperl_flush")
-"#;
+const PYTHON_EXIFTOOL: &str = include_str!("../../../examples/apps/drivers/exiftool.py");
 
 /// Driver for the shared-table case.
 /// Instantiate the exporter and the importer linked against it.

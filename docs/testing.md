@@ -99,7 +99,7 @@ An out-of-date one fails a comparing test with the exact command to regenerate i
 | Snapshot | Regenerate with |
 | --- | --- |
 | `docs/support.md` | `cargo xtask update-support-docs` |
-| every execution snapshot (`examples/apps/snapshots/*`) | `cargo xtask update-snapshots [filter]` |
+| every execution snapshot (`crates/dewasm-test-helper/snapshots/*`) | `cargo xtask update-snapshots [filter]` |
 
 A snapshot claims "this is what wasmtime produces", so it can go out of date.
 The optional freshness check reruns the cached binaries and compares against the checked-in files.

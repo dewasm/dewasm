@@ -73,7 +73,7 @@ fn snapshot_targets() -> Vec<SnapshotTarget> {
             })
             .collect();
     targets.push(SnapshotTarget {
-        label: "examples/apps/snapshots/doom_frame.ppm".to_string(),
+        label: "crates/dewasm-test-helper/snapshots/doom_frame.ppm".to_string(),
         path: dewasm_test_helper::doom_frame_snapshot_path(),
         capture: Box::new(capture_doom_frame),
     });

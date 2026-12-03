@@ -12,7 +12,7 @@
 //! The pseudo-terminal driver's ICRNL then delivers NL to the guest.
 //! The guest's `stdin` reads a character device (matching Wasmtime).
 //!
-//! The snapshot lives at `examples/apps/snapshots/qjs_repl_interactive.transcript`.
+//! The snapshot lives at `crates/dewasm-test-helper/snapshots/qjs_repl_interactive.transcript`.
 //! It holds raw bytes, ANSI escapes included.
 //! A `wasmtime_test`-conditional freshness test re-validates it against a live `wasmtime`.
 //! That test is in `crates/dewasm-test-helper/tests/apps_wasmtime.rs`.
