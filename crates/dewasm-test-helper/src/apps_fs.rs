@@ -3,7 +3,7 @@
 //! Each case converts a cached app to a library-mode class.
 //! It stages fixtures into a fresh scratch directory preopened into the guest.
 //! It then does one or more runs and diffs their `stdout` against snapshots.
-//! Those are the `examples/apps/snapshots/` files the always-on `apps` suite uses.
+//! Those are the `crates/dewasm-test-helper/snapshots/` files the always-on `apps` suite uses.
 //! It also asserts the host-side effects the guest was supposed to produce.
 //!
 //! Each case is a `pub const` [`FsAppCase`] driven by a per-case macro.
@@ -136,9 +136,7 @@ pub const QJS_FILE_IO: FsAppCase = FsAppCase {
     runs: &[FsRun {
         args: &["qjs", "/work/qjs_file_io.js"],
         stdin: "",
-        expect_stdout: Some(include_str!(
-            "../../../examples/apps/snapshots/qjs_file_io.stdout"
-        )),
+        expect_stdout: Some(include_str!("../snapshots/qjs_file_io.stdout")),
         assert_host: assert_qjs_io_out,
     }],
 };
@@ -167,9 +165,7 @@ pub const SQLITE3_SHELL_DBFILE: FsAppCase = FsAppCase {
         FsRun {
             args: &["sqlite3"],
             stdin: ".open /db/test.db\nSELECT id, v FROM t ORDER BY id;\n.exit\n",
-            expect_stdout: Some(include_str!(
-                "../../../examples/apps/snapshots/sqlite3_shell_dbfile.stdout"
-            )),
+            expect_stdout: Some(include_str!("../snapshots/sqlite3_shell_dbfile.stdout")),
             assert_host: assert_none,
         },
     ],
@@ -189,9 +185,7 @@ pub const RG_SEARCH: FsAppCase = FsAppCase {
     runs: &[FsRun {
         args: &["rg", "--sort", "path", "needle", "/work"],
         stdin: "",
-        expect_stdout: Some(include_str!(
-            "../../../examples/apps/snapshots/rg_search.stdout"
-        )),
+        expect_stdout: Some(include_str!("../snapshots/rg_search.stdout")),
         assert_host: assert_none,
     }],
 };
@@ -251,9 +245,7 @@ pub const TOYWASM_COWSAY: FsAppCase = FsAppCase {
             "dewasm!",
         ],
         stdin: "",
-        expect_stdout: Some(include_str!(
-            "../../../examples/apps/snapshots/cowsay_args.stdout"
-        )),
+        expect_stdout: Some(include_str!("../snapshots/cowsay_args.stdout")),
         assert_host: assert_none,
     }],
 };
@@ -278,9 +270,7 @@ pub const WASM3_COWSAY: FsAppCase = FsAppCase {
     runs: &[FsRun {
         args: &["wasm3", "/apps/cowsay.wasm", "Hello", "from", "dewasm!"],
         stdin: "",
-        expect_stdout: Some(include_str!(
-            "../../../examples/apps/snapshots/cowsay_args.stdout"
-        )),
+        expect_stdout: Some(include_str!("../snapshots/cowsay_args.stdout")),
         assert_host: assert_none,
     }],
 };

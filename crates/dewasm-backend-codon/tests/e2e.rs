@@ -338,73 +338,14 @@ except Wasm3Rt.Exit:
     pass
 "#;
 
-// C-API drive glue: `malloc`/pointer plumbing via the artifact's raw memory.
+// C-API drivers: the programs `examples/apps/run.sh` appends to a library app.
+// No Wasmtime snapshot exists, because the results live in guest memory.
+// So each drive's output is stated in the shared case constant.
 
-/// `libpcap` BPF filter compilation: drive `compile_filter` on "tcp port 80".
-/// It uses `DLT_EN10MB` and `snaplen` 65535.
-/// Then walk the serialized program in guest memory, printing each instruction as `code jt jf k`.
-/// The program layout is `[u32 bf_len][bf_len x {u16 code; u8 jt; u8 jf; u32 k}]`.
-const CODON_PCAP_COMPILE: &str = r#"
-_i = Libpcap(Dict[str, Dict[str, LibpcapRt.Extern]](), List[str](), Dict[str, str](), Dict[str, str]())
-_i.exports["_initialize"].fn.invoke(List[LibpcapRt.Val]())
+const CODON_PCAP_COMPILE: &str = include_str!("../../../examples/apps/drivers/pcap.codon");
 
-def _c(name: str, a: List[LibpcapRt.Val]) -> List[LibpcapRt.Val]:
-    return _i.exports[name].fn.invoke(a)
-
-def _v(x: int) -> LibpcapRt.Val:
-    return LibpcapRt.Val.of_i32(UInt[32](x))
-
-def _cstr(s: str) -> int:
-    p = int(_c("malloc", [_v(len(s) + 1)])[0].i32())
-    str.memcpy(_i.m.data + p, Ptr[byte](s.c_str().as_byte()), len(s))
-    _i.m.data[p + len(s)] = byte(0)
-    return p
-
-_prog = int(_c("compile_filter", [_v(_cstr("tcp port 80")), _v(1), _v(65535)])[0].i32())
-assert _prog != 0, "compile failed"
-_n = int(_i.m.i32_load(_prog))
-for _k in range(_n):
-    _base = _prog + 4 + _k * 8
-    _code = int(_i.m.i32_load16_u(_base))
-    _jt = int(_i.m.data[_base + 2])
-    _jf = int(_i.m.data[_base + 3])
-    _kk = int(_i.m.i32_load(_base + 4))
-    print(str(_code) + " " + str(_jt) + " " + str(_jf) + " " + str(_kk))
-_c("free", [_v(_prog)])
-print("BPF-OK")
-"#;
-
-/// tree-sitter JSON parse: drive `parse_source` on the fixed snippet.
-/// Then print the parse tree's S-expression from guest memory.
-/// The S-expression is a NUL-terminated C string from `malloc`.
-const CODON_TREESITTER_PARSE: &str = r#"
-_i = Treesitter(Dict[str, Dict[str, TreesitterRt.Extern]](), List[str](), Dict[str, str](), Dict[str, str]())
-_i.exports["_initialize"].fn.invoke(List[TreesitterRt.Val]())
-
-def _c(name: str, a: List[TreesitterRt.Val]) -> List[TreesitterRt.Val]:
-    return _i.exports[name].fn.invoke(a)
-
-def _v(x: int) -> TreesitterRt.Val:
-    return TreesitterRt.Val.of_i32(UInt[32](x))
-
-def _cstr(s: str) -> int:
-    p = int(_c("malloc", [_v(len(s) + 1)])[0].i32())
-    str.memcpy(_i.m.data + p, Ptr[byte](s.c_str().as_byte()), len(s))
-    _i.m.data[p + len(s)] = byte(0)
-    return p
-
-_src = "{\"key\": [1, true, null]}"
-_r = int(_c("parse_source", [_v(_cstr(_src)), _v(len(_src))])[0].i32())
-assert _r != 0, "parse failed"
-_n = 0
-while int(_i.m.data[_r + _n]) != 0:
-    _n += 1
-_q = Ptr[UInt[8]](_n if _n > 0 else 1)
-str.memcpy(Ptr[byte](_q.as_byte()), _i.m.data + _r, _n)
-print(str(_q, _n))
-_c("free", [_v(_r)])
-print("TS-OK")
-"#;
+const CODON_TREESITTER_PARSE: &str =
+    include_str!("../../../examples/apps/drivers/tree-sitter.codon");
 
 /// Driver for the shared-table case: instantiate the exporter and the importer linked against it.
 /// Then print `call0` (`call_indirect` through the shared table -> 42).

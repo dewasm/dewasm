@@ -66,7 +66,7 @@ So "byte-identical to the original" is checked there and not assumed here.
   That is because the module is a different program.
   The records are dated snapshots, so the break is visible rather than silent.
 - Carry-over: some cases follow the release at the fixed version:
-  - the `cowsay` snapshots under `examples/apps/snapshots/`;
+  - the `cowsay` snapshots under `crates/dewasm-test-helper/snapshots/`;
   - the two interpreter cases that run `cowsay` as an inner guest (`TOYWASM_COWSAY`, `WASM3_COWSAY`).
 
   Moving to a new release means regenerating them with `cargo xtask update-snapshots cowsay`.

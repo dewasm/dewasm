@@ -40,19 +40,19 @@ pub fn apps_cache_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/apps/cache")
 }
 
-/// `examples/apps/fixtures/`, home of our own committed app-driver fixtures:
+/// `crates/dewasm-test-helper/fixtures/apps/`, home of our own committed app-driver fixtures:
 ///
 /// * the QuickJS `.js` script the file system app cases run;
 /// * the `rg`/`gzip` search-and-compress fixture trees;
 /// * the ExifTool image fixture.
 pub fn apps_fixtures_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/apps/fixtures")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/apps")
 }
 
-/// `examples/apps/snapshots/`, the checked-in snapshot outputs captured once from `wasmtime`.
+/// This crate's `snapshots/`, the checked-in snapshot outputs captured once from `wasmtime`.
 /// So the suite does not need it installed.
 pub fn apps_snapshot_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/apps/snapshots")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("snapshots")
 }
 
 /// A fresh, empty scratch directory under the system temporary directory keyed by `name`.

@@ -46,7 +46,7 @@ pub struct WasmtimeSnapshot {
 pub fn wasmtime_snapshots(engine: &'static dyn BackendUnderTest) -> Vec<WasmtimeSnapshot> {
     let dir = apps_snapshot_dir();
     let app = |file: &str, capture: Box<dyn Fn() -> Vec<u8>>| WasmtimeSnapshot {
-        label: format!("examples/apps/snapshots/{file}"),
+        label: format!("crates/dewasm-test-helper/snapshots/{file}"),
         path: dir.join(file),
         capture,
     };
@@ -84,7 +84,8 @@ pub fn wasmtime_snapshots(engine: &'static dyn BackendUnderTest) -> Vec<Wasmtime
             Box::new(|| capture_fs_app_stdout(engine, &RG_SEARCH)),
         ),
         WasmtimeSnapshot {
-            label: "examples/apps/snapshots/qjs_repl_interactive.transcript".to_string(),
+            label: "crates/dewasm-test-helper/snapshots/qjs_repl_interactive.transcript"
+                .to_string(),
             path: qjs_repl_snapshot_path(),
             capture: Box::new(|| capture_qjs_repl_transcript(engine)),
         },

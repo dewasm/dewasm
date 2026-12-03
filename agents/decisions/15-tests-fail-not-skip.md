@@ -9,7 +9,8 @@ Implemented across:
 
 The `apps` e2e cases additionally dropped their `wasmtime` dependency entirely.
 They live in `crates/dewasm-test-helper/src/apps.rs`.
-They use snapshot files instead, captured once and checked into `examples/apps/snapshots/`.
+They use snapshot files instead, captured once and checked in.
+The files are in `crates/dewasm-test-helper/snapshots/`.
 An optional `wasmtime` freshness test checks those files again against a live `wasmtime` on demand.
 It runs under the `wasmtime_test` Cargo feature and is `#[ignore]`d otherwise.
 
@@ -51,7 +52,7 @@ The alternative was adding it to the list of tools now required.
 Their historical role for `wasmtime` was purely as a comparison oracle.
 They ran the same wasm binary both ways and diffed standard output and exit code.
 For the same binary and the same input, that comparison's *result* doesn't change from run to run.
-So it can be captured once and checked in as `examples/apps/snapshots/<case>.stdout`.
+So it can be captured once and checked in as `crates/dewasm-test-helper/snapshots/<case>.stdout`.
 An actual `wasmtime run` generates the file.
 `docs/testing.md` documents that for whoever regenerates one after moving an app to a new version.
 The test compares it with `include_str!` at compile time.

@@ -250,134 +250,17 @@ eval { $inst->invoke('_start'); };
 die $@ if $@ && !(ref($@) && $@->isa('Cruby::Rt::Exit'));
 "#;
 
-// C-API drive glue: `malloc`/pointer plumbing via the memory object.
-// Only the ExifTool case uses {scratch}, for the image it stages.
+// C-API drivers: the programs `examples/apps/run.sh` appends to a library app.
+// No Wasmtime snapshot exists, because the results live in guest memory.
+// So each drive's output is stated in the shared case constant.
 
-/// `libpcap` BPF filter compilation: drive `compile_filter` on "tcp port 80".
-/// The link type is `DLT_EN10MB`, and the `snaplen` is 65535.
-/// Then walk the serialized program in guest memory, printing each instruction as `code jt jf k`.
-/// The program layout is `[u32 bf_len][bf_len x {u16 code; u8 jt; u8 jf; u32 k}]`.
-const PERL_PCAP_COMPILE: &str = r#"
-my $inst = Libpcap->new({});
-$inst->invoke('_initialize');
-my $mem = $inst->{memory};
+const PERL_PCAP_COMPILE: &str = include_str!("../../../examples/apps/drivers/pcap.pl");
 
-my $cstr = sub {
-    my ($s) = @_;
-    my $b = $s . "\0";
-    my $p = $inst->invoke('malloc', length($b));
-    $mem->init($p, $b, 0, length($b));
-    return $p;
-};
+const PERL_TREESITTER_PARSE: &str = include_str!("../../../examples/apps/drivers/tree-sitter.pl");
 
-my $prog = $inst->invoke('compile_filter', $cstr->('tcp port 80'), 1, 65535);
-die 'compile failed' unless $prog != 0;
-my $n = $mem->i32_load($prog);
-for my $i (0 .. $n - 1) {
-    my $base = $prog + 4 + $i * 8;
-    my $code = unpack('v', substr($mem->{data}, $base, 2));
-    my $jt = unpack('C', substr($mem->{data}, $base + 2, 1));
-    my $jf = unpack('C', substr($mem->{data}, $base + 3, 1));
-    my $k = $mem->i32_load($base + 4);
-    print "$code $jt $jf $k\n";
-}
-$inst->invoke('free', $prog);
-print "BPF-OK\n";
-"#;
+const PERL_ZEROPERL_EVAL: &str = include_str!("../../../examples/apps/drivers/perl.pl");
 
-/// tree-sitter JSON parse: drive `parse_source` on the fixed snippet `{"key": [1, true, null]}`.
-/// Print the parse tree's S-expression from guest memory.
-/// The S-expression is a NUL-terminated C string from `malloc`.
-const PERL_TREESITTER_PARSE: &str = r#"
-my $inst = Treesitter->new({});
-$inst->invoke('_initialize');
-my $mem = $inst->{memory};
-
-my $cstr = sub {
-    my ($s) = @_;
-    my $b = $s . "\0";
-    my $p = $inst->invoke('malloc', length($b));
-    $mem->init($p, $b, 0, length($b));
-    return $p;
-};
-
-my $src = '{"key": [1, true, null]}';
-my $r = $inst->invoke('parse_source', $cstr->($src), length($src));
-die 'parse failed' unless $r != 0;
-my $end = index($mem->{data}, "\0", $r);
-print $mem->read_string($r, $end - $r), "\n";
-$inst->invoke('free', $r);
-print "TS-OK\n";
-"#;
-
-/// `zeroperl` Perl-5.42 `eval` (issue #67).
-/// Instantiate the reactor with a zero-returning `env.call_host_function` import stub.
-/// The stub is only called when the guest registers host callbacks; this program registers none.
-/// The reactor also gets a `/dev/null` preopen (`zeroperl_init` returns 1 without it).
-/// Then call `_initialize` → `zeroperl_init`, and `malloc` + copy a Perl program into guest memory.
-/// Finally call `zeroperl_eval` → `zeroperl_flush`.
-/// Perl-on-Perl: the guest snippet is byte-identical to the other backends'.
-/// It is a non-interpolating `<<'GUEST_PROGRAM'` here-document.
-/// Its delimiter is chosen not to collide with either Perl layer.
-const PERL_ZEROPERL_EVAL: &str = r#"
-my $inst = Zeroperl->new(
-    { 'env' => { 'call_host_function' => sub { 0 } } },
-    preopens => { '/dev/null' => '/dev/null' },
-);
-$inst->invoke('_initialize');
-my $rc = $inst->invoke('zeroperl_init');
-die "zeroperl_init rc=$rc" unless $rc == 0;
-my $mem = $inst->{memory};
-
-my $prog = <<'GUEST_PROGRAM';
-my $s = "hello world 42";
-if ($s =~ /(\w+)\s+(\w+)\s+(\d+)/) {
-  printf("m=%s|%s|%d sum=%d\n", $1, $2, $3, $3 + 8);
-}
-GUEST_PROGRAM
-my $bytes = $prog . "\0";
-my $ptr = $inst->invoke('malloc', length($bytes));
-$mem->init($ptr, $bytes, 0, length($bytes));
-$inst->invoke('zeroperl_eval', $ptr, 0, 0, 0);
-$inst->invoke('zeroperl_flush');
-"#;
-
-/// ExifTool on `zeroperl` (issue #70).
-/// It runs the flattened `exiftool` CLI driver (`{cache}/exiftool-lib`, preopened at `/work`).
-/// The driver runs on the same `cache/zeroperl.wasm` reactor.
-/// The reactor's SFS blob embeds the `Image::ExifTool` module tree.
-/// Instantiated like [`PERL_ZEROPERL_EVAL`] plus the staged image at `/img`.
-/// The guest driver snippet has identical bytes to the other backends'.
-/// It overrides `CORE::GLOBAL::exit` to a `die`.
-/// So ExifTool's terminal `exit` unwinds back into `eval_pv` instead of tripping `proc_exit`.
-/// The snippet then sets `@ARGV`/`$0` and `do`es the script.
-/// `zeroperl_flush` then pushes ExifTool's buffered `stdout` out through file descriptor 1.
-const PERL_EXIFTOOL: &str = r#"
-my $inst = Zeroperl->new(
-    { 'env' => { 'call_host_function' => sub { 0 } } },
-    preopens => {
-        '/dev/null' => '/dev/null',
-        '/work' => '{cache}/exiftool-lib',
-        '/img' => '{scratch}',
-    },
-);
-$inst->invoke('_initialize');
-my $rc = $inst->invoke('zeroperl_init');
-die "zeroperl_init rc=$rc" unless $rc == 0;
-my $mem = $inst->{memory};
-
-my $driver = <<'GUEST_PROGRAM';
-BEGIN { *CORE::GLOBAL::exit = sub (;$) { die "zeroperl_exit\n" }; }
-@ARGV = ('-S', '-Make', '-Model', '-DateTimeOriginal', '/img/exif_fixture.jpg');
-$0 = '/work/exiftool';
-do '/work/exiftool';
-GUEST_PROGRAM
-my $bytes = $driver . "\0";
-my $ptr = $inst->invoke('malloc', length($bytes));
-$mem->init($ptr, $bytes, 0, length($bytes));
-$inst->invoke('zeroperl_eval', $ptr, 0, 0, 0);
-$inst->invoke('zeroperl_flush');
-"#;
+const PERL_EXIFTOOL: &str = include_str!("../../../examples/apps/drivers/exiftool.pl");
 
 /// DOOM: deterministic drive (synthetic clock, no input).
 /// It dumps the framebuffer as a P6 PPM matching the Wasmtime snapshot.

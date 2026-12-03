@@ -465,6 +465,7 @@ dependencies = [
  "dewasm-backend-spinel",
  "dewasm-backend-vim9",
  "dewasm-core",
+ "dewasm-test-helper",
  "wat",
 ]
 

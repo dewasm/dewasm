@@ -259,136 +259,17 @@ rescue Wasm3::Rt::Exit
 end
 "#;
 
-// C-API drive glue: `malloc`/pointer plumbing via `Rt::Memory`.
-// No Wasmtime snapshot exists, since the results live in guest memory.
-// So each drive's expected output is written in the shared case constant.
-// Only the ExifTool case uses {scratch}, for the image it stages.
+// C-API drivers: the programs `examples/apps/run.sh` appends to a library app.
+// No Wasmtime snapshot exists, because the results live in guest memory.
+// So each drive's output is stated in the shared case constant.
 
-/// `libpcap` BPF filter compilation.
-/// Drive `compile_filter` on "tcp port 80" (`DLT_EN10MB`, `snaplen` 65535).
-/// Then walk the serialized program in guest memory.
-/// Its layout is `[u32 bf_len][bf_len × {u16 code; u8 jt; u8 jf; u32 k}]`.
-/// Each instruction is printed as `code jt jf k`.
-const RUBY_PCAP_COMPILE: &str = r##"
-inst = Libpcap.new
-inst.invoke("_initialize")
-mem = inst.memory
+const RUBY_PCAP_COMPILE: &str = include_str!("../../../examples/apps/drivers/pcap.rb");
 
-def cstr(inst, mem, s)
-  p = inst.invoke("malloc", s.bytesize + 1)
-  mem.init(p, "#{s}\0", 0, s.bytesize + 1)
-  p
-end
+const RUBY_TREESITTER_PARSE: &str = include_str!("../../../examples/apps/drivers/tree-sitter.rb");
 
-prog = inst.invoke("compile_filter", cstr(inst, mem, "tcp port 80"), 1, 65535)
-raise "compile failed" if prog.zero?
-n = mem.iwl(prog)
-n.times do |i|
-  base = prog + 4 + i * 8
-  code = mem.uwlh(base)
-  jt = mem.uwlb(base + 2)
-  jf = mem.uwlb(base + 3)
-  k = mem.iwl(base + 4)
-  puts "#{code} #{jt} #{jf} #{k}"
-end
-inst.invoke("free", prog)
-puts "BPF-OK"
-"##;
+const RUBY_ZEROPERL_EVAL: &str = include_str!("../../../examples/apps/drivers/perl.rb");
 
-/// tree-sitter JSON parse: drive `parse_source` on the fixed snippet `{"key": [1, true, null]}`.
-/// Then print the parse tree's S-expression from guest memory.
-/// The S-expression is a NUL-terminated C string from `malloc`.
-const RUBY_TREESITTER_PARSE: &str = r##"
-inst = Treesitter.new
-inst.invoke("_initialize")
-mem = inst.memory
-
-def cstr(inst, mem, s)
-  p = inst.invoke("malloc", s.bytesize + 1)
-  mem.init(p, "#{s}\0", 0, s.bytesize + 1)
-  p
-end
-
-src = %q({"key": [1, true, null]})
-r = inst.invoke("parse_source", cstr(inst, mem, src), src.bytesize)
-raise "parse failed" if r.zero?
-fin = r
-fin += 1 while mem.uwlb(fin) != 0
-puts mem.read_string(r, fin - r)
-inst.invoke("free", r)
-puts "TS-OK"
-"##;
-
-/// `zeroperl` Perl-5.42 `eval` (issue #67).
-/// Instantiate the reactor with a zero-returning `env.call_host_function` import stub.
-/// The stub is only called when the guest registers host callbacks; this program registers none.
-/// The reactor also gets a `/dev/null` preopen (`zeroperl_init` returns 1 without it).
-/// Then run `_initialize` → `zeroperl_init` → `malloc` + copy a Perl program into guest memory.
-/// After that come `zeroperl_eval` → `zeroperl_flush`.
-/// The program is a regular expression capture + `printf`, so its `stdout` is deterministic.
-const RUBY_ZEROPERL_EVAL: &str = r##"
-inst = Zeroperl.new(
-  { "env" => { "call_host_function" => ->(_, _, _) { 0 } } },
-  preopens: { "/dev/null" => "/dev/null" },
-)
-inst.invoke("_initialize")
-rc = inst.invoke("zeroperl_init")
-raise "zeroperl_init rc=#{rc}" unless rc.zero?
-mem = inst.memory
-
-prog = <<~'PERL'
-my $s = "hello world 42";
-if ($s =~ /(\w+)\s+(\w+)\s+(\d+)/) {
-  printf("m=%s|%s|%d sum=%d\n", $1, $2, $3, $3 + 8);
-}
-PERL
-bytes = "#{prog}\0"
-ptr = inst.invoke("malloc", bytes.bytesize)
-mem.init(ptr, bytes, 0, bytes.bytesize)
-inst.invoke("zeroperl_eval", ptr, 0, 0, 0)
-inst.invoke("zeroperl_flush")
-"##;
-
-/// ExifTool on `zeroperl` (issue #70): the flattened `exiftool` CLI driver.
-/// The driver is `{cache}/exiftool-lib/exiftool`, preopened at `/work`.
-/// It runs on the same `cache/zeroperl.wasm` reactor.
-/// The reactor's SFS blob embeds the `Image::ExifTool` module tree.
-/// So `use Image::ExifTool` resolves in-guest with no module preopen.
-/// Instantiated like [`RUBY_ZEROPERL_EVAL`].
-/// That is the `call_host_function` stub + a `/dev/null` preopen.
-/// It also preopens the staged image at `/img`.
-/// The Perl driver snippet sets `@ARGV`/`$0` and `do`es the script.
-/// It first overrides `CORE::GLOBAL::exit` to a `die`.
-/// So ExifTool's terminal `exit` unwinds back into `eval_pv` instead of tripping `proc_exit`.
-/// Then `zeroperl_flush` pushes ExifTool's buffered `stdout` out through file descriptor 1.
-/// Only deterministic tags are requested (`-S -Make -Model -DateTimeOriginal`).
-/// Their expected output is written in the case constant and cross-checked against host `exiftool`.
-const RUBY_EXIFTOOL: &str = r##"
-inst = Zeroperl.new(
-  { "env" => { "call_host_function" => ->(_, _, _) { 0 } } },
-  preopens: {
-    "/dev/null" => "/dev/null",
-    "/work" => "{cache}/exiftool-lib",
-    "/img" => "{scratch}",
-  },
-)
-inst.invoke("_initialize")
-rc = inst.invoke("zeroperl_init")
-raise "zeroperl_init rc=#{rc}" unless rc.zero?
-mem = inst.memory
-
-driver = <<~'PERL'
-BEGIN { *CORE::GLOBAL::exit = sub (;$) { die "zeroperl_exit\n" }; }
-@ARGV = ('-S', '-Make', '-Model', '-DateTimeOriginal', '/img/exif_fixture.jpg');
-$0 = '/work/exiftool';
-do '/work/exiftool';
-PERL
-bytes = "#{driver}\0"
-ptr = inst.invoke("malloc", bytes.bytesize)
-mem.init(ptr, bytes, 0, bytes.bytesize)
-inst.invoke("zeroperl_eval", ptr, 0, 0, 0)
-inst.invoke("zeroperl_flush")
-"##;
+const RUBY_EXIFTOOL: &str = include_str!("../../../examples/apps/drivers/exiftool.rb");
 
 /// Driver for the shared-table case.
 /// Instantiate the exporter and the importer linked against it.

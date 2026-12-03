@@ -1,0 +1,27 @@
+import sys
+
+_i = Treesitter(Dict[str, Dict[str, TreesitterRt.Extern]](), List[str](), Dict[str, str](), Dict[str, str]())
+_i.exports["_initialize"].fn.invoke(List[TreesitterRt.Val]())
+
+def _c(name: str, a: List[TreesitterRt.Val]) -> List[TreesitterRt.Val]:
+    return _i.exports[name].fn.invoke(a)
+
+def _v(x: int) -> TreesitterRt.Val:
+    return TreesitterRt.Val.of_i32(UInt[32](x))
+
+def _cstr(s: str) -> int:
+    p = int(_c("malloc", [_v(len(s) + 1)])[0].i32())
+    str.memcpy(_i.m.data + p, Ptr[byte](s.c_str().as_byte()), len(s))
+    _i.m.data[p + len(s)] = byte(0)
+    return p
+
+_src = sys.argv[1]
+_r = int(_c("parse_source", [_v(_cstr(_src)), _v(len(_src))])[0].i32())
+assert _r != 0, "parse failed"
+_n = 0
+while int(_i.m.data[_r + _n]) != 0:
+    _n += 1
+_q = Ptr[UInt[8]](_n if _n > 0 else 1)
+str.memcpy(Ptr[byte](_q.as_byte()), _i.m.data + _r, _n)
+print(str(_q, _n))
+_c("free", [_v(_r)])

@@ -473,149 +473,19 @@ const GO_CRUBY_GLUE: &str = r#"func RunTest() {
 }
 "#;
 
-// --------------------------------------------------------------------- C-API drive glue.
-// It does `malloc` / guest-memory pointer plumbing via the unexported `inst.memory` (`*Memory`).
-// The appended `RunTest` carries no `import` (the library file already imports `fmt`).
-// No Wasmtime snapshot exists (the results live in guest memory).
-// So the shared case constant states each drive's output.
-// Only the ExifTool case uses {scratch}, for the image it stages.
+// C-API drivers: the programs `examples/apps/run.sh` appends to a library app.
+// No Wasmtime snapshot exists, because the results live in guest memory.
+// So each drive's output is stated in the shared case constant.
+// A Go driver is a `RunTest` function; the test wraps it in a `main` package.
+// It carries no `import`, since the library file already imports `fmt`, `os`, and `strings`.
 
-/// `libpcap` BPF filter compilation.
-/// It drives `compile_filter` on "tcp port 80" (DLT_EN10MB, `snaplen` 65535).
-/// Then it walks the serialized program in guest memory:
-/// `[u32 bf_len][bf_len × {u16 code; u8 jt; u8 jf; u32 k}]`.
-/// It prints each instruction as `code jt jf k`.
-const GO_PCAP_COMPILE: &str = r#"func RunTest() {
-	inst := NewLibpcap(nil, nil, nil, nil)
-	inst.Exports["_initialize"].(func())()
-	mem := inst.memory
-	malloc := inst.Exports["malloc"].(func(uint32) uint32)
-	cstr := func(s string) uint32 {
-		b := append([]byte(s), 0)
-		p := malloc(uint32(len(b)))
-		mem.init(uint64(p), b, 0, uint64(len(b)))
-		return p
-	}
+const GO_PCAP_COMPILE: &str = include_str!("../../../examples/apps/drivers/pcap.go");
 
-	compile := inst.Exports["compile_filter"].(func(uint32, uint32, uint32) uint32)
-	prog := compile(cstr("tcp port 80"), 1, 65535)
-	if prog == 0 {
-		panic("compile failed")
-	}
-	n := mem.i32_load(uint64(prog))
-	for i := uint32(0); i < n; i++ {
-		base := prog + 4 + i*8
-		code := uint32(mem.data[base]) | uint32(mem.data[base+1])<<8
-		jt := uint32(mem.data[base+2])
-		jf := uint32(mem.data[base+3])
-		k := mem.i32_load(uint64(base + 4))
-		fmt.Printf("%d %d %d %d\n", code, jt, jf, k)
-	}
-	inst.Exports["free"].(func(uint32))(prog)
-	fmt.Println("BPF-OK")
-}
-"#;
+const GO_TREESITTER_PARSE: &str = include_str!("../../../examples/apps/drivers/tree-sitter.go");
 
-/// tree-sitter JSON parse: drive `parse_source` on the fixed snippet `{"key": [1, true, null]}`.
-/// Then print the parse tree's S-expression from guest memory.
-/// It is a NUL-terminated C string from `malloc`.
-const GO_TREESITTER_PARSE: &str = r#"func RunTest() {
-	inst := NewTreesitter(nil, nil, nil, nil)
-	inst.Exports["_initialize"].(func())()
-	mem := inst.memory
-	malloc := inst.Exports["malloc"].(func(uint32) uint32)
-	cstr := func(s string) uint32 {
-		b := append([]byte(s), 0)
-		p := malloc(uint32(len(b)))
-		mem.init(uint64(p), b, 0, uint64(len(b)))
-		return p
-	}
+const GO_ZEROPERL_EVAL: &str = include_str!("../../../examples/apps/drivers/perl.go");
 
-	src := "{\"key\": [1, true, null]}"
-	parse := inst.Exports["parse_source"].(func(uint32, uint32) uint32)
-	r := parse(cstr(src), uint32(len(src)))
-	if r == 0 {
-		panic("parse failed")
-	}
-	end := r
-	for mem.data[end] != 0 {
-		end++
-	}
-	fmt.Println(string(mem.read_string(uint64(r), uint64(end-r))))
-	inst.Exports["free"].(func(uint32))(r)
-	fmt.Println("TS-OK")
-}
-"#;
-
-/// `zeroperl` Perl-5.42 `eval` (issue #67).
-/// It instantiates the reactor with a zero-returning `env.call_host_function` import stub.
-/// The stub is called only when the guest registers host callbacks.
-/// This program registers none.
-/// The reactor also gets a `/dev/null` preopen (`zeroperl_init` returns 1 without it).
-/// Then the sequence is `_initialize` → `zeroperl_init` → `malloc`.
-/// It copies a Perl program into guest memory, then runs `zeroperl_eval` → `zeroperl_flush`.
-/// The program is a regular expression capture and a `printf`.
-/// So its standard output is deterministic.
-/// The Perl source is a Go raw string literal: its backslash escapes belong to Perl, not to Go.
-const GO_ZEROPERL_EVAL: &str = r#"func RunTest() {
-	inst := NewZeroperl(
-		Imports{"env": map[string]any{"call_host_function": func(a, b, c uint32) uint32 { return 0 }}},
-		nil, nil, map[string]string{"/dev/null": "/dev/null"})
-	inst.Exports["_initialize"].(func())()
-	if rc := inst.Exports["zeroperl_init"].(func() uint32)(); rc != 0 {
-		panic(fmt.Sprintf("zeroperl_init rc=%d", rc))
-	}
-	mem := inst.memory
-
-	prog := append([]byte(`my $s = "hello world 42";
-if ($s =~ /(\w+)\s+(\w+)\s+(\d+)/) {
-  printf("m=%s|%s|%d sum=%d\n", $1, $2, $3, $3 + 8);
-}
-`), 0)
-	ptr := inst.Exports["malloc"].(func(uint32) uint32)(uint32(len(prog)))
-	mem.init(uint64(ptr), prog, 0, uint64(len(prog)))
-	inst.Exports["zeroperl_eval"].(func(uint32, uint32, uint32, uint32) uint32)(ptr, 0, 0, 0)
-	inst.Exports["zeroperl_flush"].(func() uint32)()
-}
-"#;
-
-/// ExifTool on `zeroperl` (issue #70).
-/// The flattened `exiftool` CLI driver is `{cache}/exiftool-lib/exiftool`, preopened at `/work`.
-/// It runs on the same `cache/zeroperl.wasm` reactor.
-/// The reactor's SFS blob embeds the `Image::ExifTool` module tree.
-/// So `use Image::ExifTool` resolves in-guest with no module preopen.
-/// Instantiated like [`GO_ZEROPERL_EVAL`] (the `call_host_function` stub + a `/dev/null` preopen).
-/// It adds the staged image at `/img`.
-/// The Perl driver snippet sets `@ARGV`/`$0` and `do`es the script.
-/// It first overrides `CORE::GLOBAL::exit` to a `die`.
-/// ExifTool's terminal `exit` then unwinds back into `eval_pv` instead of tripping `proc_exit`.
-/// Then `zeroperl_flush` pushes ExifTool's buffered `stdout` out through `fd` 1.
-/// Only deterministic tags are requested (`-S -Make -Model -DateTimeOriginal`).
-const GO_EXIFTOOL: &str = r#"func RunTest() {
-	inst := NewZeroperl(
-		Imports{"env": map[string]any{"call_host_function": func(a, b, c uint32) uint32 { return 0 }}},
-		nil, nil, map[string]string{
-			"/dev/null": "/dev/null",
-			"/work":     "{cache}/exiftool-lib",
-			"/img":      "{scratch}",
-		})
-	inst.Exports["_initialize"].(func())()
-	if rc := inst.Exports["zeroperl_init"].(func() uint32)(); rc != 0 {
-		panic(fmt.Sprintf("zeroperl_init rc=%d", rc))
-	}
-	mem := inst.memory
-
-	driver := append([]byte(`BEGIN { *CORE::GLOBAL::exit = sub (;$) { die "zeroperl_exit\n" }; }
-@ARGV = ('-S', '-Make', '-Model', '-DateTimeOriginal', '/img/exif_fixture.jpg');
-$0 = '/work/exiftool';
-do '/work/exiftool';
-`), 0)
-	ptr := inst.Exports["malloc"].(func(uint32) uint32)(uint32(len(driver)))
-	mem.init(uint64(ptr), driver, 0, uint64(len(driver)))
-	inst.Exports["zeroperl_eval"].(func(uint32, uint32, uint32, uint32) uint32)(ptr, 0, 0, 0)
-	inst.Exports["zeroperl_flush"].(func() uint32)()
-}
-"#;
+const GO_EXIFTOOL: &str = include_str!("../../../examples/apps/drivers/exiftool.go");
 
 // --------------------------------------------------------------------- Multi-module drive glue.
 

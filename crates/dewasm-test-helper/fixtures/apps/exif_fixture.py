@@ -11,8 +11,8 @@
 # But SOI/APP1/EOI alone trips its "looks like trailer garbage" heuristics.
 # So we include a minimal (empty) SOS run.
 #
-# Regenerate (writes `examples/apps/fixtures/exif_fixture.jpg`) with:
-# `python3 examples/apps/fixtures/exif_fixture.py`
+# Regenerate (writes `crates/dewasm-test-helper/fixtures/apps/exif_fixture.jpg`) with:
+# `python3 crates/dewasm-test-helper/fixtures/apps/exif_fixture.py`
 # Committing the resulting binary is intentional; the repository already commits binary snapshots.
 # The file hash is stable across runs.
 
