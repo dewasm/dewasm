@@ -80,7 +80,7 @@ impl BackendUnderTest for Vim9 {
             let path = dir.join(format!("{name}.vim"));
             let src = dewasm_test_helper::convert(
                 &Vim9Backend,
-                &dewasm_test_helper::examples_dir().join(wat),
+                &dewasm_test_helper::wat_fixtures_dir().join(wat),
                 Mode::Library,
                 &name,
             );
@@ -294,6 +294,7 @@ dewasm_test_helper::wasi_suite!(Vim9, ArgsEnv);
 // `wasi_suite!(Vim9, Fs, ...)`, `wasi_root_containment_e2e!`, and `standalone_dir_e2e!`:
 // not called; the bundled WASI has no file system.
 dewasm_test_helper::standalone_env_e2e!(Vim9);
+dewasm_test_helper::printenv_example_e2e!(Vim9);
 // Vim keeps the frames of compiled functions on the heap, not on the C stack.
 // The call wrapper raises `maxfuncdepth` above the 5000 guest frames.
 dewasm_test_helper::deep_recursion_e2e!(Vim9);

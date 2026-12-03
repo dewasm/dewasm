@@ -147,6 +147,14 @@ fn standalone_dir() {
     dewasm_test_helper::run_standalone_dir(&dewasm_test_helper::Wasmtime);
 }
 
+// The `cat.wat` example's expected outputs, run against Wasmtime as ground truth.
+// Its `--dir` is a host flag there, as in `standalone_dir`.
+#[cfg_attr(not(feature = "wasmtime_test"), ignore)]
+#[test]
+fn cat_example() {
+    dewasm_test_helper::run_cat_example(&dewasm_test_helper::Wasmtime);
+}
+
 // The framebuffer snapshot: the DOOM module does not run as a WASI command.
 // It has its own export/import interface.
 // So the runner exposes its capture as its own subcommand, and the frame arrives on `stdout`.

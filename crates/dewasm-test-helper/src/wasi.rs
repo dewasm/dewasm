@@ -23,7 +23,7 @@ use std::path::Path;
 use dewasm_backend::Mode;
 
 use crate::backend::BackendUnderTest;
-use crate::fixtures::{convert, examples_dir};
+use crate::fixtures::{convert, Wat};
 use crate::glue::fill;
 
 /// The WASI p1 feature units a fixture exercises.
@@ -42,7 +42,7 @@ pub enum WasiKind {
 
 pub struct WasiCase {
     pub name: &'static str,
-    pub wat: &'static str,
+    pub wat: Wat,
     pub kind: WasiKind,
     pub args: &'static [&'static str],
     pub stdin: &'static str,
@@ -87,7 +87,7 @@ pub const WASI_CASES: &[WasiCase] = &[
     // Stdio: `fd_write` to `stdout`.
     WasiCase {
         name: "hello",
-        wat: "hello.wat",
+        wat: Wat::Example("hello.wat"),
         kind: WasiKind::Stdio,
         args: &[],
         stdin: "",
@@ -100,7 +100,7 @@ pub const WASI_CASES: &[WasiCase] = &[
     // It goes through `args_sizes_get` + `proc_exit`.
     WasiCase {
         name: "argc",
-        wat: "args_proc_exit.wat",
+        wat: Wat::Fixture("args_proc_exit.wat"),
         kind: WasiKind::ArgsEnv,
         args: &["foo", "bar"],
         stdin: "",
@@ -115,7 +115,7 @@ pub const WASI_CASES: &[WasiCase] = &[
     // The module then prints its success line without blocking on the timer.
     WasiCase {
         name: "poll_oneoff",
-        wat: "wasi_poll_oneoff.wat",
+        wat: Wat::Fixture("wasi_poll_oneoff.wat"),
         kind: WasiKind::Poll,
         args: &[],
         stdin: "",
@@ -129,7 +129,7 @@ pub const WASI_CASES: &[WasiCase] = &[
     // The content goes through a preopened host directory.
     WasiCase {
         name: "fs_path_open_roundtrip",
-        wat: "wasi_path_open_roundtrip.wat",
+        wat: Wat::Fixture("wasi_path_open_roundtrip.wat"),
         kind: WasiKind::Fs,
         args: &[],
         stdin: "",
@@ -151,7 +151,7 @@ pub const WASI_CASES: &[WasiCase] = &[
     // Those are the directory entries the guest listed, and the host file system after removal.
     WasiCase {
         name: "fs_mkdir_readdir_unlink",
-        wat: "wasi_mkdir_readdir_unlink.wat",
+        wat: Wat::Fixture("wasi_mkdir_readdir_unlink.wat"),
         kind: WasiKind::Fs,
         args: &[],
         stdin: "",
@@ -174,7 +174,7 @@ pub const WASI_CASES: &[WasiCase] = &[
     // Runtimes holding the cookie in a signed type must not index negatively (issue #27).
     WasiCase {
         name: "fs_readdir_high_cookie",
-        wat: "wasi_readdir_high_cookie.wat",
+        wat: Wat::Fixture("wasi_readdir_high_cookie.wat"),
         kind: WasiKind::Fs,
         args: &[],
         stdin: "",
@@ -191,7 +191,7 @@ pub const WASI_CASES: &[WasiCase] = &[
     // The fixture exits with the `errno`.
     WasiCase {
         name: "fs_dir_open_missing",
-        wat: "wasi_dir_open_missing.wat",
+        wat: Wat::Fixture("wasi_dir_open_missing.wat"),
         kind: WasiKind::Fs,
         args: &[],
         stdin: "",
@@ -209,7 +209,7 @@ pub const WASI_CASES: &[WasiCase] = &[
     // The fixture exits with the reported `filetype`.
     WasiCase {
         name: "fs_filestat_nofollow_symlink",
-        wat: "wasi_filestat_nofollow.wat",
+        wat: Wat::Fixture("wasi_filestat_nofollow.wat"),
         kind: WasiKind::Fs,
         args: &[],
         stdin: "",
@@ -235,7 +235,7 @@ pub const WASI_CASES: &[WasiCase] = &[
     // The preopen is a `sandbox` directory inside scratch; `escape-canary/` sits beside it.
     WasiCase {
         name: "fs_escape_rejected",
-        wat: "wasi_escape_rejected.wat",
+        wat: Wat::Fixture("wasi_escape_rejected.wat"),
         kind: WasiKind::Fs,
         args: &[],
         stdin: "",
@@ -264,7 +264,7 @@ pub const WASI_CASES: &[WasiCase] = &[
     // The Bash-only PR #41 checks are in `crates/dewasm-backend-bash/tests/wasi_fs_regressions.rs`.
     WasiCase {
         name: "fs_trailing_slash",
-        wat: "wasi_trailing_slash.wat",
+        wat: Wat::Fixture("wasi_trailing_slash.wat"),
         kind: WasiKind::Fs,
         args: &[],
         stdin: "",
@@ -314,7 +314,7 @@ pub const WASI_CASES: &[WasiCase] = &[
     // A slash-suffixed symbolic link destination's error depends on what sits behind the slash.
     WasiCase {
         name: "fs_trailing_slash_symlink",
-        wat: "wasi_trailing_slash_symlink.wat",
+        wat: Wat::Fixture("wasi_trailing_slash_symlink.wat"),
         kind: WasiKind::Fs,
         args: &[],
         stdin: "",
@@ -354,7 +354,7 @@ pub const WASI_CASES: &[WasiCase] = &[
     // So the expected `stdout` checks every probe.
     WasiCase {
         name: "fs_rights_notcapable",
-        wat: "wasi_rights_notcapable.wat",
+        wat: Wat::Fixture("wasi_rights_notcapable.wat"),
         kind: WasiKind::Fs,
         args: &[],
         stdin: "",
@@ -387,7 +387,7 @@ pub fn run_wasi_standalone(lang: &dyn BackendUnderTest, kind: WasiKind) {
         };
         let src = convert(
             lang.backend(),
-            &examples_dir().join(case.wat),
+            &case.wat.path(),
             Mode::Standalone,
             case.name,
         );
@@ -445,7 +445,7 @@ pub fn run_wasi_fs(lang: &dyn BackendUnderTest, template: &str) {
         setup(&dir);
         let src = convert(
             lang.backend(),
-            &examples_dir().join(case.wat),
+            &case.wat.path(),
             Mode::Library,
             &lang.module_name("prog"),
         );
@@ -477,7 +477,7 @@ pub fn run_wasi_fs(lang: &dyn BackendUnderTest, template: &str) {
 /// No glue: standalone needs none.
 pub fn run_standalone_dir(lang: &dyn BackendUnderTest) {
     let scratch = scratch_dir(&format!("standalone-dir-{}", lang.name()));
-    let bytes = wat::parse_file(examples_dir().join("wasi_standalone_dir.wat")).expect("parse wat");
+    let bytes = wat::parse_file(Wat::Fixture("wasi_standalone_dir.wat").path()).expect("parse wat");
     let program = lang.convert_app(&bytes, Mode::Standalone, "standalone_dir");
     let output = lang.run_standalone_dir(&program, &[("/", scratch.as_path())], &[], b"");
     assert!(
@@ -512,7 +512,7 @@ pub fn run_standalone_dir(lang: &dyn BackendUnderTest) {
 /// The one exception is a name given twice, where Wasmtime gives the guest both entries.
 /// No glue: standalone needs none.
 pub fn run_standalone_env(lang: &dyn BackendUnderTest) {
-    let bytes = wat::parse_file(examples_dir().join("wasi_standalone_env.wat")).expect("parse wat");
+    let bytes = wat::parse_file(Wat::Fixture("wasi_standalone_env.wat").path()).expect("parse wat");
     let program = lang.convert_app(&bytes, Mode::Standalone, "standalone_env");
     let path = std::env::var("PATH").expect("the test process has a PATH");
     let inherited = format!("PATH={path}\n");
@@ -572,7 +572,7 @@ pub fn run_standalone_env(lang: &dyn BackendUnderTest) {
 pub fn run_deep_recursion(lang: &dyn BackendUnderTest) {
     let src = convert(
         lang.backend(),
-        &examples_dir().join("deep_recursion.wat"),
+        &Wat::Fixture("deep_recursion.wat").path(),
         Mode::Standalone,
         "deep_recursion",
     );
@@ -608,7 +608,7 @@ pub fn run_wasi_containment(lang: &dyn BackendUnderTest, glue: &str) {
     }
     let src = convert(
         lang.backend(),
-        &examples_dir().join("wasi_path_open_roundtrip.wat"),
+        &Wat::Fixture("wasi_path_open_roundtrip.wat").path(),
         Mode::Library,
         &lang.module_name("prog"),
     );

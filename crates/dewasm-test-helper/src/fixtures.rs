@@ -7,9 +7,32 @@ use std::path::{Path, PathBuf};
 
 use dewasm_backend::{Backend, GenOptions, Mode, RuntimeLinkage};
 
-/// `examples/wat/`, home of the hand-written `.wat` fixtures.
+/// `examples/wat/`, home of the `.wat` examples the documents run.
 pub fn examples_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/wat")
+}
+
+/// `crates/dewasm-test-helper/fixtures/wat/`, home of the `.wat` files only tests run.
+pub fn wat_fixtures_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/wat")
+}
+
+/// A hand-written `.wat` file that a case runs, named by the directory that holds it.
+#[derive(Clone, Copy, Debug)]
+pub enum Wat {
+    /// A file in [`examples_dir`].
+    Example(&'static str),
+    /// A file in [`wat_fixtures_dir`].
+    Fixture(&'static str),
+}
+
+impl Wat {
+    pub fn path(self) -> PathBuf {
+        match self {
+            Wat::Example(name) => examples_dir().join(name),
+            Wat::Fixture(name) => wat_fixtures_dir().join(name),
+        }
+    }
 }
 
 /// `examples/apps/cache/`, populated by `examples/apps/setup.sh`.

@@ -103,11 +103,15 @@ A `proc_exit(N)` becomes exit code `N`, and a trap prints to standard error and 
 The full reference is [`docs/standalone-interface.md`](standalone-interface.md).
 It covers `argv`, `--env`, exit/trap, and per-backend runner lines.
 
+[`examples/wat/cat.wat`](../examples/wat/cat.wat) writes the files named by its arguments.
+It opens them in the directory of the first `--dir`:
+
 ```console
-$ dewasm examples/wat/wasi_standalone_dir.wat --target ruby --mode standalone -o rt.rb
-$ mkdir /tmp/work
-$ ruby rt.rb --dir /tmp/work::/
-hello, wasi fs!
+$ dewasm examples/wat/cat.wat --target ruby --mode standalone -o cat.rb
+$ mkdir notes
+$ echo 'buy milk' > notes/todo.txt
+$ ruby cat.rb --dir notes::/ /todo.txt
+buy milk
 ```
 
 ## 3. Library mode: call the exports

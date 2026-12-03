@@ -9,6 +9,8 @@ Tests live with the one backend they exercise.
 Only a test that needs *every* backend lives centrally.
 The shared harness, case tables, and the per-feature test macros are in `crates/dewasm-test-helper`.
 That crate depends only on `dewasm-core` + `dewasm-backend`, never on a concrete backend.
+A hand-written `.wat` file that only tests run lives in `crates/dewasm-test-helper/fixtures/wat/`.
+`examples/wat/` holds the examples the documents run, and a test of each runs it as they show.
 The `spec`, `convert`, and WASI-testsuite suites are [`libtest-mimic`](https://crates.io/crates/libtest-mimic) harnesses (`harness = false`).
 They list their inputs at runtime as named trials.
 

@@ -41,6 +41,8 @@ dewasm_test_helper::wasi_suite!(Spinel, ArgsEnv);
 dewasm_test_helper::wasi_suite!(Spinel, Poll);
 dewasm_test_helper::standalone_dir_e2e!(Spinel);
 dewasm_test_helper::standalone_env_e2e!(Spinel);
+dewasm_test_helper::cat_example_e2e!(Spinel);
+dewasm_test_helper::printenv_example_e2e!(Spinel);
 dewasm_test_helper::deep_recursion_e2e!(Spinel);
 dewasm_test_helper::folded_temp_reuse_e2e!(Spinel);
 dewasm_test_helper::memory_operand_wrap_e2e!(Spinel);

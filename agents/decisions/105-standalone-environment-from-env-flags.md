@@ -45,7 +45,7 @@ A difference needs a recorded reason.
 - `--env` with no argument prints `--env requires a NAME[=VAL] argument` and exits 1.
 
 Each of these is what `wasmtime run` does, as measured on Wasmtime 50.0.2.
-The guest of the measurement is [`wasi_standalone_env.wat`](../../examples/wat/wasi_standalone_env.wat).
+The guest of the measurement is [`wasi_standalone_env.wat`](../../crates/dewasm-test-helper/fixtures/wat/wasi_standalone_env.wat).
 
 Two points differ from Wasmtime, each for a reason:
 

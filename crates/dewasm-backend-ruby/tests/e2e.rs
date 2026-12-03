@@ -48,7 +48,7 @@ impl BackendUnderTest for Ruby {
             let mut units = std::collections::BTreeSet::new();
             let mut classes = Vec::new();
             for (wat, name) in modules {
-                let bytes = wat::parse_file(dewasm_test_helper::examples_dir().join(wat))
+                let bytes = wat::parse_file(dewasm_test_helper::wat_fixtures_dir().join(wat))
                     .expect("parse wat");
                 let module = dewasm_core::build_module(&bytes).expect("build IR");
                 let (src, u) = dewasm_backend_ruby::generate_class_with_units(
@@ -82,7 +82,7 @@ impl BackendUnderTest for Ruby {
                     dir.join(format!("{stem}.rb")),
                     dewasm_test_helper::convert(
                         &RubyBackend,
-                        &dewasm_test_helper::examples_dir().join(wat),
+                        &dewasm_test_helper::wat_fixtures_dir().join(wat),
                         Mode::Library,
                         name,
                     ),
@@ -616,6 +616,8 @@ dewasm_test_helper::wasi_suite!(Ruby, Fs, RUBY_FS_GLUE);
 dewasm_test_helper::wasi_root_containment_e2e!(Ruby, RUBY_CONTAINMENT_GLUE);
 dewasm_test_helper::standalone_dir_e2e!(Ruby);
 dewasm_test_helper::standalone_env_e2e!(Ruby);
+dewasm_test_helper::cat_example_e2e!(Ruby);
+dewasm_test_helper::printenv_example_e2e!(Ruby);
 // 5000 guest frames fit the host stack Ruby's entrypoint already runs on.
 // Nothing more is needed (measured).
 dewasm_test_helper::deep_recursion_e2e!(Ruby);

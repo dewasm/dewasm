@@ -70,7 +70,7 @@ impl BackendUnderTest for Codon {
             let mut units = std::collections::BTreeSet::new();
             let mut classes = Vec::new();
             for (wat, name) in modules {
-                let bytes = wat::parse_file(dewasm_test_helper::examples_dir().join(wat))
+                let bytes = wat::parse_file(dewasm_test_helper::wat_fixtures_dir().join(wat))
                     .expect("parse wat");
                 let module = dewasm_core::build_module(&bytes).expect("build IR");
                 let (src, u) = dewasm_backend_codon::generate_class_with_units(
@@ -102,7 +102,7 @@ impl BackendUnderTest for Codon {
         } else {
             for (wat, name) in modules {
                 let stem = name.to_lowercase();
-                let bytes = wat::parse_file(dewasm_test_helper::examples_dir().join(wat))
+                let bytes = wat::parse_file(dewasm_test_helper::wat_fixtures_dir().join(wat))
                     .expect("parse wat");
                 let module = dewasm_core::build_module(&bytes).expect("build IR");
                 let (src, _) = dewasm_backend_codon::generate_class_with_units(
@@ -718,6 +718,8 @@ dewasm_test_helper::wasi_suite!(Codon, Fs, CODON_FS_GLUE, ultra);
 dewasm_test_helper::wasi_root_containment_e2e!(Codon, CODON_CONTAINMENT_GLUE);
 dewasm_test_helper::standalone_dir_e2e!(Codon);
 dewasm_test_helper::standalone_env_e2e!(Codon);
+dewasm_test_helper::cat_example_e2e!(Codon);
+dewasm_test_helper::printenv_example_e2e!(Codon);
 // The native 8 MB main stack carries the 5000-frame recursion, like Ruby's host stack.
 // So the entrypoint needs no special handling for it.
 dewasm_test_helper::deep_recursion_e2e!(Codon);

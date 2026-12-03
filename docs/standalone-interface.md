@@ -80,29 +80,41 @@ The Bash backend honors `--dir` with real WASI file system support.
 It reaches the same exit/trap surface as the other backends through its status chain protocol.
 That protocol uses status 133 for `proc_exit` and 134 for a trap.
 
-## Example
+## Examples
+
+[`cat.wat`](../examples/wat/cat.wat) writes the files named by its arguments, or standard input with none.
+It opens each file in the directory of the first `--dir`, and a file it cannot open makes it exit 1:
 
 ```console
-$ dewasm examples/wat/wasi_standalone_dir.wat --target ruby --mode standalone -o rt.rb
-$ mkdir /tmp/work
-$ ruby rt.rb --dir /tmp/work::/
-hello, wasi fs!
-$ cat /tmp/work/hello.txt
-hello, wasi fs!
+$ dewasm examples/wat/cat.wat --target ruby --mode standalone -o cat.rb
+$ mkdir notes
+$ echo 'buy milk' > notes/todo.txt
+$ ruby cat.rb --dir notes::/ /todo.txt
+buy milk
+$ ruby cat.rb --dir notes::/ /done.txt
+cat: /done.txt: cannot open
+$ echo $?
+1
+$ echo 'call mom' | ruby cat.rb
+call mom
 ```
 
-Under Wasmtime, `wasmtime run --dir /tmp/work::/ wasi_standalone_dir.wat` produces identical output.
-The shared `wasi_standalone_dir` e2e case runs the program on every file system backend.
-It also re-runs the program under Wasmtime as the reference.
+Under Wasmtime, `wasmtime run --dir notes::/ cat.wat /todo.txt` gives the same output.
 
-`wasi_standalone_env.wat` prints its environment, one variable per line:
+[`printenv.wat`](../examples/wat/printenv.wat) writes its environment, one variable per line.
+Given names, it writes their values, and exits 1 when one is not set:
 
 ```console
-$ dewasm examples/wat/wasi_standalone_env.wat --target ruby --mode standalone -o env.rb
-$ ruby env.rb
-$ ruby env.rb --env GREETING=hello --env HOME
+$ dewasm examples/wat/printenv.wat --target ruby --mode standalone -o printenv.rb
+$ ruby printenv.rb
+$ ruby printenv.rb --env GREETING=hello --env HOME
 GREETING=hello
 HOME=/home/user
+$ ruby printenv.rb --env GREETING=hello HOME GREETING
+hello
+$ echo $?
+1
 ```
 
-`wasmtime run --env GREETING=hello --env HOME wasi_standalone_env.wat` prints the same two lines.
+The first run writes nothing, since the guest sees only the variables `--env` names.
+`wasmtime run --env GREETING=hello --env HOME printenv.wat` writes the same two lines.

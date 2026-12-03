@@ -88,7 +88,7 @@ impl BackendUnderTest for Elisp {
             let mut units = BTreeSet::new();
             let mut sources = Vec::new();
             for (wat, name) in modules {
-                let bytes = wat::parse_file(dewasm_test_helper::examples_dir().join(wat))
+                let bytes = wat::parse_file(dewasm_test_helper::wat_fixtures_dir().join(wat))
                     .expect("parse wat");
                 let module = dewasm_core::build_module(&bytes).expect("build IR");
                 let name = name.to_lowercase();
@@ -115,7 +115,7 @@ impl BackendUnderTest for Elisp {
                     &name,
                     dewasm_test_helper::convert(
                         &ElispBackend,
-                        &dewasm_test_helper::examples_dir().join(wat),
+                        &dewasm_test_helper::wat_fixtures_dir().join(wat),
                         Mode::Library,
                         &name,
                     ),
@@ -275,6 +275,7 @@ dewasm_test_helper::wasi_suite!(Elisp, ArgsEnv);
 // `wasi_suite!(Elisp, Fs, ...)`, `wasi_root_containment_e2e!`, and `standalone_dir_e2e!`:
 // not called; the built-in WASI has no file system.
 dewasm_test_helper::standalone_env_e2e!(Elisp);
+dewasm_test_helper::printenv_example_e2e!(Elisp);
 // Byte-compiled functions call each other without the C stack.
 // The call wrapper raises `max-lisp-eval-depth` above the 5000 guest frames.
 dewasm_test_helper::deep_recursion_e2e!(Elisp);

@@ -12,6 +12,7 @@ mod apps_fs;
 mod backend;
 mod build_cache;
 mod doom;
+mod examples;
 mod fixtures;
 mod folding;
 mod glue;
@@ -49,9 +50,10 @@ pub use doom::{
     doom_frame_snapshot_path, doom_wasm_path, frame_to_ppm, run_doom_frame_case,
     DOOM_CLOCK_STEP_MS, DOOM_FRAME_H, DOOM_FRAME_W, DOOM_TICKS,
 };
+pub use examples::{run_cat_example, run_printenv_example};
 pub use fixtures::{
     apps_cache_dir, apps_fixtures_dir, apps_snapshot_dir, convert, convert_bytes,
-    convert_on_big_stack, examples_dir, fresh_scratch_dir,
+    convert_on_big_stack, examples_dir, fresh_scratch_dir, wat_fixtures_dir, Wat,
 };
 pub use folding::run_folded_temp_reuse;
 pub use library::{
@@ -406,6 +408,30 @@ macro_rules! standalone_env_e2e {
         #[test]
         fn standalone_env() {
             $crate::run_standalone_env(&$lang);
+        }
+    };
+}
+
+/// One `#[test]` running the `cat.wat` example for `$lang`; see [`run_cat_example`].
+/// Every file system backend calls it.
+#[macro_export]
+macro_rules! cat_example_e2e {
+    ($lang:expr) => {
+        #[test]
+        fn cat_example() {
+            $crate::run_cat_example(&$lang);
+        }
+    };
+}
+
+/// One `#[test]` running the `printenv.wat` example for `$lang`; see [`run_printenv_example`].
+/// Every backend with WASI support calls it.
+#[macro_export]
+macro_rules! printenv_example_e2e {
+    ($lang:expr) => {
+        #[test]
+        fn printenv_example() {
+            $crate::run_printenv_example(&$lang);
         }
     };
 }

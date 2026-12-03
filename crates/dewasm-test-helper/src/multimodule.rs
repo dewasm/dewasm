@@ -20,7 +20,7 @@ use crate::backend::BackendUnderTest;
 /// The expected output is fixed.
 pub struct MultiModuleCase {
     pub name: &'static str,
-    /// `(wat filename in examples/wat, class/type name)` for each module.
+    /// `(wat filename in wat_fixtures_dir, class/type name)` for each module.
     pub modules: &'static [(&'static str, &'static str)],
     /// `true`: emit every module against ONE shared runtime.
     /// So an imported table crosses modules (structural `call_indirect` typing).
