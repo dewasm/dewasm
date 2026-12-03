@@ -6,10 +6,10 @@
 //! Each [`WasmtimeSnapshot`] pairs a snapshot's write path with a capture closure.
 //! The closure reruns the case under the `engine` given to [`wasmtime_snapshots`].
 //! It returns the bytes to write.
-//! The DOOM and NES frames are deliberately **not** here.
-//! Each drives a custom-import interface through the `wasmtime` crate directly (issue #114).
+//! The DOOM frame is deliberately **not** here.
+//! It drives a custom-import interface through the `wasmtime` crate directly (issue #114).
 //! This test-only helper crate must not depend on that crate.
-//! So `xtask` appends those targets itself.
+//! So `xtask` appends that target itself.
 //!
 //! The compare-only `apps`/`gzip`/`fs_apps` suites never touch this module.
 //! Capture stays a separate, explicit code path, with no environment-variable "update mode".
@@ -39,9 +39,9 @@ pub struct WasmtimeSnapshot {
 }
 
 /// Every execution snapshot the WASI runner can regenerate.
-/// Those are the nine targets excluding DOOM and NES.
+/// Those are the nine targets excluding DOOM.
 /// Each maps to its snapshot file by the `<case>.stdout`/`.gz`/`.transcript` convention.
-/// `xtask` loops over these (plus the DOOM and NES frames) for `update-snapshots`.
+/// `xtask` loops over these (plus the DOOM frame) for `update-snapshots`.
 /// It passes the Wasmtime `engine` that runs each case.
 pub fn wasmtime_snapshots(engine: &'static dyn BackendUnderTest) -> Vec<WasmtimeSnapshot> {
     let dir = apps_snapshot_dir();

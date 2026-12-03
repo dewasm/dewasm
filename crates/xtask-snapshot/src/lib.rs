@@ -4,14 +4,14 @@
 //! The tests are now compare-only and point here when they fail.
 //!
 //! `update-snapshots` regenerates *every* checked-in execution snapshot from one command.
-//! Those are the nine WASI-runner files plus the DOOM and NES frames (issue #114).
+//! Those are the nine WASI-runner files plus the DOOM frame (issue #114).
 //! The WASI-runner files hold app `stdout`, including that of apps that use the file system.
 //! They also hold the `gzip` stream and the interactive-REPL transcript.
-//! The frames have custom export/import interfaces, which are driven directly instead.
+//! The frame has a custom export/import interface, which is driven directly instead.
 //! All of them run on the embedded `wasmtime` crate, at the version `Cargo.lock` records.
 //! Regeneration then reproduces the same bytes on every host.
 //!
-//! `test-wasmtime-wasi`, `test-wasmtime-doom-frame` and `test-wasmtime-nes-frame` are commands.
+//! `test-wasmtime-wasi` and `test-wasmtime-doom-frame` are commands.
 //! They run the same executions, for the snapshot freshness suite to spawn.
 //! That suite compares the checked-in files against what the `xtask` binary produces.
 //! It must not embed the engine itself.
@@ -19,7 +19,6 @@
 //! So the binary that calls [`update_snapshots`] must route that command to [`test_wasi`].
 
 mod doom_snapshot;
-mod nes_snapshot;
 mod snapshot_engine;
 mod wasi_run;
 
@@ -29,7 +28,6 @@ use std::path::PathBuf;
 use anyhow::{bail, Result};
 
 use crate::doom_snapshot::capture_doom_frame;
-use crate::nes_snapshot::capture_nes_frame;
 use crate::snapshot_engine::EmbeddedWasmtime;
 
 pub use crate::wasi_run::main as test_wasi;
@@ -37,11 +35,6 @@ pub use crate::wasi_run::main as test_wasi;
 /// `test-wasmtime-doom-frame`: writes the captured DOOM framebuffer to `stdout`.
 pub fn test_doom_frame() -> Result<()> {
     write_stdout(&capture_doom_frame()?.0)
-}
-
-/// `test-wasmtime-nes-frame`: writes the captured NES framebuffer to `stdout`.
-pub fn test_nes_frame() -> Result<()> {
-    write_stdout(&capture_nes_frame()?.0)
 }
 
 /// Emit captured snapshot bytes on `stdout`, where the freshness suite reads them.
@@ -54,7 +47,7 @@ fn write_stdout(bytes: &[u8]) -> Result<()> {
 
 /// A capture closure's output: the `(path, bytes)` files to write for one target.
 /// Most targets yield one file.
-/// The DOOM and NES frames yield two: the compared PPM plus a human-facing PNG of the same frame.
+/// The DOOM frame yields two: the compared PPM plus a human-facing PNG of the same frame.
 type CapturedFiles = Vec<(PathBuf, Vec<u8>)>;
 
 /// One execution snapshot to regenerate.
@@ -69,10 +62,10 @@ struct SnapshotTarget {
 
 /// Every execution snapshot `update-snapshots` regenerates.
 /// Those are the nine WASI-runner targets from `dewasm_test_helper::wasmtime_snapshots`.
-/// The DOOM and NES frames are added here rather than in the helper crate.
+/// The DOOM frame is added here rather than in the helper crate.
 /// That crate then keeps no `wasmtime`-crate dependency.
-/// Each of the two frame targets emits two files.
-/// One is the compared PPM (`doom_frame.ppm`, `nes_frame.ppm`).
+/// The frame target emits two files.
+/// One is the compared PPM (`doom_frame.ppm`).
 /// The other is a PNG of the same frame for people to view, never compared by a test.
 fn snapshot_targets() -> Vec<SnapshotTarget> {
     let mut targets: Vec<SnapshotTarget> =
@@ -91,15 +84,6 @@ fn snapshot_targets() -> Vec<SnapshotTarget> {
             let ppm_path = dewasm_test_helper::doom_frame_snapshot_path();
             let png_path = ppm_path.with_extension("png");
             let (ppm, png) = capture_doom_frame()?;
-            Ok(vec![(ppm_path, ppm), (png_path, png)])
-        }),
-    });
-    targets.push(SnapshotTarget {
-        label: "examples/apps/snapshots/nes_frame.ppm".to_string(),
-        capture: Box::new(|| {
-            let ppm_path = dewasm_test_helper::nes_frame_snapshot_path();
-            let png_path = ppm_path.with_extension("png");
-            let (ppm, png) = capture_nes_frame()?;
             Ok(vec![(ppm_path, ppm), (png_path, png)])
         }),
     });

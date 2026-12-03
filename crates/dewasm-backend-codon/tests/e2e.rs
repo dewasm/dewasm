@@ -702,63 +702,6 @@ for _k in range(_w * _h):
 write(1, _rgb, _w * _h * 3)
 "#;
 
-/// NES (mirrors the DOOM glue): load the example ROM into `allocRom`'s buffer.
-/// Then tick `{frames}` times with no input.
-/// Compose the frame from the palette-index screen buffer of `agnes` and its palette.
-/// The `& 0x3f` mask is load-bearing.
-/// Dump the frame as a P6 PPM matching the Wasmtime snapshot.
-/// The runner fills `{rom}` (the example ROM's host path) and `{frames}`.
-const CODON_NES_FRAME_GLUE: &str = r#"from C import write(int, Ptr[byte], int) -> int
-from C import read(int, Ptr[byte], int) -> int
-from C import open(cobj, int) -> int
-from C import close(int) -> int
-
-_nes = Nes(Dict[str, Dict[str, NesRt.Extern]](), List[str](), Dict[str, str](), Dict[str, str]())
-_nes.exports["_initialize"].fn.invoke(List[NesRt.Val]())
-
-def _v(x: int) -> NesRt.Val:
-    return NesRt.Val.of_i32(UInt[32](x))
-
-def _c1(name: str) -> int:
-    return int(_nes.exports[name].fn.invoke(List[NesRt.Val]())[0].i32())
-
-_rom_path = "{rom}"
-_fd = open(_rom_path.c_str(), 0)
-assert _fd >= 0, "open rom failed"
-_cap = 4 * 1024 * 1024
-_buf = Ptr[byte](_cap)
-_rom_len = 0
-while True:
-    _r = read(_fd, _buf + _rom_len, _cap - _rom_len)
-    if _r <= 0:
-        break
-    _rom_len += _r
-close(_fd)
-
-_ptr = int(_nes.exports["allocRom"].fn.invoke([_v(_rom_len)])[0].i32())
-str.memcpy(_nes.m.data + _ptr, _buf, _rom_len)
-_ok = _c1("initGame")
-assert _ok == 1, "initGame failed: " + str(_ok)
-for _t in range(1, {frames} + 1):
-    _nes.exports["tickGame"].fn.invoke(List[NesRt.Val]())
-
-_w = _c1("frameWidth")
-_h = _c1("frameHeight")
-_soff = _c1("screenOffset")
-_poff = _c1("paletteOffset")
-_hdr = "P6\n" + str(_w) + " " + str(_h) + "\n255\n"
-write(1, Ptr[byte](_hdr.c_str().as_byte()), len(_hdr))
-_rgb = Ptr[byte](_w * _h * 3)
-_j = 0
-for _k in range(_w * _h):
-    _ix = (int(_nes.m.data[_soff + _k]) & 0x3F) * 4
-    _rgb[_j] = _nes.m.data[_poff + _ix]
-    _rgb[_j + 1] = _nes.m.data[_poff + _ix + 1]
-    _rgb[_j + 2] = _nes.m.data[_poff + _ix + 2]
-    _j += 3
-write(1, _rgb, _w * _h * 3)
-"#;
-
 dewasm_test_helper::library_add_e2e!(Codon, CODON_ADD_GLUE);
 dewasm_test_helper::wasi_import_override_e2e!(Codon, CODON_OVERRIDE_GLUE.as_str());
 dewasm_test_helper::custom_wasi_provider_e2e!(Codon, CODON_CUSTOM_PROVIDER_GLUE.as_str());
@@ -783,14 +726,15 @@ dewasm_test_helper::memory_operand_wrap_e2e!(Codon);
 
 // The Codon category criterion is the build cost the case's own artifact pays.
 // CI keeps no `codon build` cache between runs, so every run pays it fresh.
-// Only the cheapest app case (`nes`) stays `slow`, as the slow category's one converted-app run.
+// Only the cheapest app, the 39 KB `cowsay`, stays `slow`, as that category's converted-app run.
+// Its case took 4.5 s with no build cache on 2026-12-04, and its two cases share one build.
 // Everything else, `minigzip` and `treesitter` included, is `ultra`, run locally.
 // The convert suite still converts every app there.
 // Every `ultra` case still runs at slow on the interpreted backends.
 // So CI keeps covering the cases themselves.
+dewasm_test_helper::cowsay_args_e2e!(Codon);
+dewasm_test_helper::cowsay_stdin_e2e!(Codon);
 dewasm_test_helper::mruby_eh_e2e!(Codon, ultra);
-dewasm_test_helper::cowsay_args_e2e!(Codon, ultra);
-dewasm_test_helper::cowsay_stdin_e2e!(Codon, ultra);
 dewasm_test_helper::qjs_eval_e2e!(Codon, ultra);
 dewasm_test_helper::sqlite3_shell_e2e!(Codon, ultra);
 dewasm_test_helper::gzip_e2e!(Codon, ultra);
@@ -818,9 +762,7 @@ dewasm_test_helper::treesitter_parse_e2e!(Codon, CODON_TREESITTER_PARSE, ultra);
 // The `ultra` category: the DOOM build does not fit the slow category's budget.
 // At 4.3 MB, `doom.wasm` is past the medium apps.
 // It stays, since no other test checks the Codon DOOM example.
-// NES stays its one converted-app run.
 dewasm_test_helper::doom_frame_e2e!(Codon, CODON_DOOM_FRAME_GLUE, ultra);
-dewasm_test_helper::nes_frame_e2e!(Codon, CODON_NES_FRAME_GLUE);
 
 dewasm_test_helper::shared_table_e2e!(Codon, CODON_SHARED_TABLE_GLUE);
 dewasm_test_helper::embedded_coexist_e2e!(Codon, CODON_EMBEDDED_COEXIST_GLUE);

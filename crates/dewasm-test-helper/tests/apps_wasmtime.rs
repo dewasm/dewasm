@@ -5,8 +5,8 @@
 //!
 //! Every case here runs wasm through the `xtask` binary.
 //! That binary embeds the `wasmtime` crate at the version `Cargo.lock` holds.
-//! The cases use `cargo xtask test-wasmtime-wasi` and the two frame captures.
-//! Those are `test-wasmtime-doom-frame` and `test-wasmtime-nes-frame`.
+//! The cases use `cargo xtask test-wasmtime-wasi` and the frame capture.
+//! That capture is `test-wasmtime-doom-frame`.
 //! Build it once with `cargo build -p xtask`.
 //! This suite never builds it and never skips when it is missing.
 //!
@@ -147,9 +147,9 @@ fn standalone_dir() {
     dewasm_test_helper::run_standalone_dir(&dewasm_test_helper::Wasmtime);
 }
 
-// The two framebuffer snapshots: neither module runs as a WASI command.
-// Each has its own export/import interface.
-// So the runner exposes their capture as its own subcommand, and the frame arrives on `stdout`.
+// The framebuffer snapshot: the DOOM module does not run as a WASI command.
+// It has its own export/import interface.
+// So the runner exposes its capture as its own subcommand, and the frame arrives on `stdout`.
 // Compare-only, like every other case here.
 #[cfg_attr(not(feature = "wasmtime_test"), ignore)]
 #[test]
@@ -157,15 +157,6 @@ fn doom_frame() {
     assert_frame_snapshot(
         "test-wasmtime-doom-frame",
         &dewasm_test_helper::doom_frame_snapshot_path(),
-    );
-}
-
-#[cfg_attr(not(feature = "wasmtime_test"), ignore)]
-#[test]
-fn nes_frame() {
-    assert_frame_snapshot(
-        "test-wasmtime-nes-frame",
-        &dewasm_test_helper::nes_frame_snapshot_path(),
     );
 }
 

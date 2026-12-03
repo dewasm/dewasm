@@ -273,40 +273,6 @@ writefile(Frame(), '/dev/stdout', 'ab')
 cquit 0
 "#;
 
-/// The NES glue: load the example ROM into `allocRom`'s buffer.
-/// Then tick `{frames}` times, and dump the frame.
-/// Each screen byte indexes `agnes`'s 64-entry palette, R,G,B,A in memory.
-/// `{rom}` and `{frames}` filled by the runner.
-const VIM9_NES_FRAME_GLUE: &str = r#"
-def Frame(): blob
-  var w = Invoke('frameWidth')
-  var h = Invoke('frameHeight')
-  var soff = Invoke('screenOffset')
-  var poff = Invoke('paletteOffset')
-  var n = w * h
-  var out = repeat(0z00, 3 * n)
-  for i in range(n)
-    var c = poff + 4 * and(mem[soff + i], 63)
-    out[3 * i] = mem[c]
-    out[3 * i + 1] = mem[c + 1]
-    out[3 * i + 2] = mem[c + 2]
-  endfor
-  return str2blob(['P6', w .. ' ' .. h, '255', '']) + out
-enddef
-Instantiate()
-var rom_bytes = readblob('{rom}')
-var rom_ptr = Invoke('allocRom', len(rom_bytes))
-mem[rom_ptr : rom_ptr + len(rom_bytes) - 1] = rom_bytes
-if Invoke('initGame') != 1
-  throw 'initGame failed'
-endif
-for _ in range({frames})
-  Invoke('tickGame')
-endfor
-writefile(Frame(), '/dev/stdout', 'ab')
-cquit 0
-"#;
-
 dewasm_test_helper::library_add_e2e!(Vim9, &format!("{SAY}{VIM9_ADD_GLUE}"));
 dewasm_test_helper::wasi_import_override_e2e!(
     Vim9,
@@ -342,7 +308,6 @@ dewasm_test_helper::sqlite3_shell_e2e!(Vim9);
 // The apps that open a file through WASI are not called, for the reason at `Fs` above.
 
 dewasm_test_helper::doom_frame_e2e!(Vim9, VIM9_DOOM_FRAME_GLUE);
-dewasm_test_helper::nes_frame_e2e!(Vim9, VIM9_NES_FRAME_GLUE);
 
 dewasm_test_helper::shared_table_e2e!(Vim9, VIM9_SHARED_TABLE_GLUE);
 dewasm_test_helper::embedded_coexist_e2e!(Vim9, VIM9_EMBEDDED_COEXIST_GLUE);

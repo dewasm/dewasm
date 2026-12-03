@@ -51,7 +51,7 @@ They list their inputs at runtime as named trials.
   It also runs `qjs_repl_interactive_snapshot`.
   That case re-captures the plain `qjs` REPL under a pseudo-terminal.
   It compares the result to the checked-in `.transcript` file.
-  It also runs `doom_frame`/`nes_frame`, which are compare-only.
+  It also runs `doom_frame`, which is compare-only.
   Regenerate their snapshots with `cargo xtask update-snapshots`.
   Every case reaches Wasmtime through the `xtask` binary, so build it first (`cargo build -p xtask`).
   All behind the `wasmtime_test` feature, named for a future engine such as Wasmer/WasmEdge joining it.
@@ -148,8 +148,8 @@ After changing an app's fixed version in `examples/apps/setup.sh`:
 
 Every snapshot is captured through the `wasmtime` crate embedded in the `xtask` binary.
 That crate is a dependency of `xtask-snapshot` only.
-The DOOM and NES custom-import interfaces are not WASI commands.
-Their frames therefore go through their own capture code rather than the WASI runner.
+The DOOM custom-import interface is not a WASI command.
+Its frame therefore goes through its own capture code rather than the WASI runner.
 After a change to the DOOM version, re-run the per-backend `doom_frame` cases.
 
 ## The `EXPECTED_FAILURES` lists

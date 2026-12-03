@@ -921,45 +921,6 @@ const JAVA_DOOM_FRAME_GLUE: &str = r#"public class Main {
 }
 "#;
 
-/// NES (issue #114, mirrors the DOOM glue above).
-/// Load the example ROM into `allocRom`'s buffer.
-/// Then tick `{frames}` times with no input.
-/// Compose the frame from `agnes`'s palette-index screen buffer and its palette (issue #117).
-/// The `& 0x3f` mask is load-bearing.
-/// Then dump the frame as a P6 PPM matching the Wasmtime snapshot.
-/// `{rom}` (the example ROM's host path) and `{frames}` filled by the runner.
-const JAVA_NES_FRAME_GLUE: &str = r#"public class Main {
-    public static void main(String[] a) throws Exception {
-        byte[] rom = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("{rom}"));
-        Nes nes = new Nes(null, null, null, null);
-        ((Nes.Rt.Fn) nes.Exports.get("_initialize")).invoke(new Object[]{});
-        int ptr = (int)(Integer) ((Nes.Rt.Fn) nes.Exports.get("allocRom")).invoke(new Object[]{rom.length});
-        nes.memory.init(Integer.toUnsignedLong(ptr), rom, 0, rom.length);
-        int ok = (int)(Integer) ((Nes.Rt.Fn) nes.Exports.get("initGame")).invoke(new Object[]{});
-        if (ok != 1) throw new RuntimeException("initGame failed: " + ok);
-        Nes.Rt.Fn tick = (Nes.Rt.Fn) nes.Exports.get("tickGame");
-        for (int i = 0; i < {frames}; i++) tick.invoke(new Object[]{});
-
-        int w = (int)(Integer) ((Nes.Rt.Fn) nes.Exports.get("frameWidth")).invoke(new Object[]{});
-        int h = (int)(Integer) ((Nes.Rt.Fn) nes.Exports.get("frameHeight")).invoke(new Object[]{});
-        int soff = (int)(Integer) ((Nes.Rt.Fn) nes.Exports.get("screenOffset")).invoke(new Object[]{});
-        int poff = (int)(Integer) ((Nes.Rt.Fn) nes.Exports.get("paletteOffset")).invoke(new Object[]{});
-        byte[] d = nes.memory.d;
-        byte[] out = new byte[w * h * 3];
-        int j = 0;
-        for (int i = 0; i < w * h; i++) {
-            int c = poff + (d[soff + i] & 0x3f) * 4;
-            out[j++] = d[c];
-            out[j++] = d[c + 1];
-            out[j++] = d[c + 2];
-        }
-        System.out.write(("P6\n" + w + " " + h + "\n255\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-        System.out.write(out);
-        System.out.flush();
-    }
-}
-"#;
-
 dewasm_test_helper::library_add_e2e!(Java, JAVA_ADD_GLUE);
 dewasm_test_helper::wasi_import_override_e2e!(Java, JAVA_OVERRIDE_GLUE);
 dewasm_test_helper::stdio_capture_e2e!(Java, JAVA_STDIO_CAPTURE_GLUE);
@@ -1019,7 +980,6 @@ dewasm_test_helper::pcap_compile_e2e!(Java, JAVA_PCAP_COMPILE);
 dewasm_test_helper::treesitter_parse_e2e!(Java, JAVA_TREESITTER_PARSE);
 
 dewasm_test_helper::doom_frame_e2e!(Java, JAVA_DOOM_FRAME_GLUE);
-dewasm_test_helper::nes_frame_e2e!(Java, JAVA_NES_FRAME_GLUE);
 
 dewasm_test_helper::shared_table_e2e!(Java, JAVA_SHARED_TABLE_GLUE);
 dewasm_test_helper::embedded_coexist_e2e!(Java, JAVA_EMBEDDED_COEXIST_GLUE);

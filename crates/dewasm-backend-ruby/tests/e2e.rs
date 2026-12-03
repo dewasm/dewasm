@@ -603,32 +603,6 @@ $stdout.write("P6\n#{w} #{h}\n255\n")
 $stdout.write(rgb.pack("C*"))
 "#;
 
-/// NES (issue #114, mirrors the DOOM glue above).
-/// Load the example ROM into `allocRom`'s buffer, and tick `{frames}` times with no input.
-/// Compose the frame from the palette-index screen buffer of `agnes` and its palette (issue #117).
-/// The `& 0x3f` mask in that step is required.
-/// Then dump the frame as a P6 PPM matching the Wasmtime snapshot.
-/// `{rom}` (the example ROM's host path) and `{frames}` filled by the runner.
-const RUBY_NES_FRAME_GLUE: &str = r#"nes = Nes.new
-nes.invoke("_initialize")
-mem = nes.memory
-rom = File.binread("{rom}")
-ptr = nes.invoke("allocRom", rom.bytesize)
-mem.init(ptr, rom, 0, rom.bytesize)
-ok = nes.invoke("initGame")
-raise "initGame failed: #{ok}" unless ok == 1
-{frames}.times { nes.invoke("tickGame") }
-w = nes.invoke("frameWidth")
-h = nes.invoke("frameHeight")
-screen = mem.buffer.get_string(nes.invoke("screenOffset"), w * h).bytes
-palette = mem.buffer.get_string(nes.invoke("paletteOffset"), 64 * 4).bytes
-rgb = []
-screen.each { |ix| rgb.concat(palette[(ix & 0x3f) * 4, 3]) }
-$stdout.binmode
-$stdout.write("P6\n#{w} #{h}\n255\n")
-$stdout.write(rgb.pack("C*"))
-"#;
-
 dewasm_test_helper::library_add_e2e!(Ruby, RUBY_ADD_GLUE);
 dewasm_test_helper::wasi_import_override_e2e!(Ruby, RUBY_OVERRIDE_GLUE);
 dewasm_test_helper::custom_wasi_provider_e2e!(Ruby, RUBY_CUSTOM_PROVIDER_GLUE);
@@ -681,7 +655,6 @@ dewasm_test_helper::zeroperl_eval_e2e!(Ruby, RUBY_ZEROPERL_EVAL);
 dewasm_test_helper::exiftool_extract_e2e!(Ruby, RUBY_EXIFTOOL);
 
 dewasm_test_helper::doom_frame_e2e!(Ruby, RUBY_DOOM_FRAME_GLUE);
-dewasm_test_helper::nes_frame_e2e!(Ruby, RUBY_NES_FRAME_GLUE);
 
 dewasm_test_helper::shared_table_e2e!(Ruby, RUBY_SHARED_TABLE_GLUE);
 dewasm_test_helper::embedded_coexist_e2e!(Ruby, RUBY_EMBEDDED_COEXIST_GLUE);

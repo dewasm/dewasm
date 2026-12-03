@@ -1,6 +1,9 @@
 # Decision 59: NES Example (A Self-Built Guest with a File-Based ROM and an Export-Only Interface)
 
-Status: **Accepted, 2026-08-04.**
+Status: **Superseded (decision 113), 2026-12-04.**
+[Decision 113](113-remove-nes-example.md) removed the example and its frame test.
+The original record follows.
+
 `examples/nes` runs a NES emulator converted with `--mode library` on all six backends.
 It follows the DOOM example's shape ([decision 50](50-doom-example-shape.md)):
 

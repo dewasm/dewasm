@@ -18,7 +18,6 @@ mod glue;
 mod library;
 mod memory_operands;
 mod multimodule;
-mod nes;
 mod pty;
 mod qjs_repl;
 mod snapshots;
@@ -61,10 +60,6 @@ pub use library::{
 };
 pub use memory_operands::run_memory_operand_wrap;
 pub use multimodule::{run_multi_module_case, MultiModuleCase, EMBEDDED_COEXIST, SHARED_TABLE};
-pub use nes::{
-    alter_ego_rom_path, nes_frame_snapshot_path, nes_frame_to_ppm, nes_wasm_path,
-    run_nes_frame_case, NES_FRAMES, NES_FRAME_H, NES_FRAME_W, NES_PALETTE_ENTRIES,
-};
 pub use pty::{run_under_pty, PtyCommand};
 pub use qjs_repl::{
     assert_transcript_eq, capture_qjs_repl_transcript, qjs_repl_snapshot_path, run_qjs_repl_pty,
@@ -957,33 +952,6 @@ macro_rules! doom_frame_e2e {
             #[test]
             fn doom_frame() {
                 $crate::run_doom_frame_case(&$lang, $glue);
-            }
-        }
-    };
-}
-
-/// The NES framebuffer-snapshot case (issue #114, mirroring [`doom_frame_e2e!`]).
-/// It expands to `#[test] fn nes_frame()`.
-/// That test drives the converted `nes.wasm` for `$lang` with `$glue`.
-/// `$glue` is usually a named `&str` constant in the backend crate.
-/// Go instead passes a function computing an equivalent `String` at test time.
-/// Go cannot open a host file from *library-mode* glue without an extra import.
-/// The generated module does not itself pull in that import.
-/// The glue loads the example ROM and ticks the deterministic no-input contract.
-/// Then it dumps the frame.
-/// The frame is a P6 PPM.
-/// The test then diffs `stdout` against `examples/apps/snapshots/nes_frame.ppm`.
-/// Speed assignment mirrors [`doom_frame_e2e!`]: `slow` by default, passed `ultra` for Bash.
-#[macro_export]
-macro_rules! nes_frame_e2e {
-    ($lang:expr, $glue:expr) => {
-        $crate::nes_frame_e2e!($lang, $glue, slow);
-    };
-    ($lang:expr, $glue:expr, $speed:tt) => {
-        $crate::test_speed! { $speed,
-            #[test]
-            fn nes_frame() {
-                $crate::run_nes_frame_case(&$lang, $glue);
             }
         }
     };

@@ -85,7 +85,7 @@ An entry is numbered: `<N>-<slug>.md`, cited as "decision N".
 | 56 | [One Command Regenerates Every Execution Snapshot](56-unified-snapshot-regeneration.md) | Accepted |
 | 57 | [Benchmark by Calibrated Per-Runner Iteration Counts, Net of a Measured Baseline](57-benchmark-harness.md) | Accepted |
 | 58 | [Ruby Backend Addresses a Branch by Value, Not by Lexical Scope](58-ruby-branch-by-value.md) | Accepted |
-| 59 | [NES Example (A Self-Built Guest with a File-Based ROM and an Export-Only Interface)](59-nes-example-agnes.md) | Accepted |
+| 59 | [NES Example (A Self-Built Guest with a File-Based ROM and an Export-Only Interface)](59-nes-example-agnes.md) | Superseded (decision 113) |
 | 60 | [Ruby Backend Flattens Only Deep Crossings](60-ruby-flatten-only-deep-crossings.md) | Accepted |
 | 61 | [Cover ruby.wasm's `wasi-vfs`-Packed Shape by Packing In-Cache](61-wasi-vfs-packed-cruby.md) | Accepted |
 | 62 | [`Embedded` Output Isolates Its Runtime per Artifact](62-embedded-runtime-isolation.md) | Accepted |
@@ -139,6 +139,7 @@ An entry is numbered: `<N>-<slug>.md`, cited as "decision N".
 | 110 | [A Time Limit on Each Compiler Build of the Compiled Backends' Test Suites](110-test-build-time-limit.md) | Accepted |
 | 111 | [Emacs Lisp Backend Lowering](111-elisp-backend-lowering.md) | Accepted |
 | 112 | [Vim9 Script Backend Lowering](112-vim9-backend-lowering.md) | Accepted |
+| 113 | [Remove the NES Example and Its Frame Test](113-remove-nes-example.md) | Accepted |
 
 ## Adding a new decision
 
