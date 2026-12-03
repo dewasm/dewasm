@@ -5,6 +5,7 @@ use clap::Parser;
 use dewasm_backend::{Backend, DataFileConfig, GenOptions, Mode, RuntimeLinkage};
 use dewasm_backend_bash::BashBackend;
 use dewasm_backend_codon::CodonBackend;
+use dewasm_backend_elisp::ElispBackend;
 use dewasm_backend_go::GoBackend;
 use dewasm_backend_java::JavaBackend;
 use dewasm_backend_perl::PerlBackend;
@@ -19,7 +20,7 @@ struct Cli {
     /// Input file (.wasm binary or WAT text)
     input: PathBuf,
 
-    /// Target language: "ruby", "bash", "python", "perl", "go", "java", "codon", or "spinel".
+    /// Target language: "ruby", "bash", "python", "perl", "go", "java", "codon", "spinel", "elisp".
     #[arg(short, long)]
     target: String,
 
@@ -69,6 +70,7 @@ fn main() -> Result<()> {
         "codon" => Box::new(CodonBackend),
         "spinel" => Box::new(SpinelBackend),
         "perl" => Box::new(PerlBackend),
+        "elisp" => Box::new(ElispBackend),
         "go" => Box::new(GoBackend),
         "java" => Box::new(JavaBackend),
         other => bail!("unsupported target language: {other}"),

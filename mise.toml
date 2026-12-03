@@ -5,6 +5,7 @@ ruby.compile = true
 
 [tool_alias]
 binaryen = "aqua:WebAssembly/binaryen"
+emacs = "conda:emacs"
 spinel = "http:spinel"
 wasi-sdk = "github:WebAssembly/wasi-sdk"
 wasi-vfs = "github:kateinoigakukun/wasi-vfs"
@@ -13,6 +14,7 @@ wizer = "github:bytecodealliance/wizer"
 [tools]
 binaryen = "133"
 codon = "0.20.8"
+emacs = "31.1"
 go = "1.27.4"
 java = "temurin-25"
 python = "3.15.2"

@@ -87,9 +87,9 @@ $ cargo build --release
 
 ```console
 $ dewasm input.<wasm|wat>
-    --target <ruby|bash|python|perl|go|java|codon|spinel>
+    --target <ruby|bash|python|perl|go|java|codon|spinel|elisp>
     --mode <standalone|library>
-    -o output.<rb|sh|py|pl|go|java|codon>
+    -o output.<rb|sh|py|pl|go|java|codon|el>
 ```
 
 - `input` is a WebAssembly binary to be translated.

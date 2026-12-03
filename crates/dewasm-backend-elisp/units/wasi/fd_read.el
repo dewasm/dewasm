@@ -1,0 +1,17 @@
+;; requires: rt/load-i32, rt/store-i32, wasi/input
+(defun Rt-wasi-fd_read (fd iovs count nread)
+  (if (/= fd 0)
+      8
+    (let ((m (symbol-value Rt-wasi-memory))
+          (input (Rt-wasi-input))
+          (total 0))
+      (dotimes (i count)
+        (let* ((p (Rt-load-i32 m (+ iovs (* 8 i))))
+               (len (Rt-load-i32 m (+ iovs (* 8 i) 4)))
+               (n (min len (- (length input) Rt-wasi-input-pos))))
+          (dotimes (k n)
+            (aset m (+ p k) (aref input (+ Rt-wasi-input-pos k))))
+          (setq Rt-wasi-input-pos (+ Rt-wasi-input-pos n)
+                total (+ total n))))
+      (Rt-store-i32 m nread total)
+      0)))

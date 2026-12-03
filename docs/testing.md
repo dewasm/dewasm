@@ -16,7 +16,8 @@ The following tools and set-up steps are required to run all tests correctly:
 - **Every other tool at a fixed version**: [`mise`](https://mise.jdx.dev) installs them with `mise install`.
   `mise.toml` states each version, and `mise.lock` holds the URL and checksum of each fetched file.
   CI installs from the same two files.
-  * They are Ruby, Python, Go, Java, Codon, Spinel, `wasi-sdk`, Binaryen, `wasi-vfs`, Wizer, and Wasmtime.
+  * They are Ruby, Python, Go, Java, Codon, Spinel, and Emacs.
+    `wasi-sdk`, Binaryen, `wasi-vfs`, Wizer, and Wasmtime are the wasm tools.
     `shellcheck` is one more.
     The host provides Bash and Perl.
   * Run the commands in a shell where `mise` is active, or put `mise exec --` in front of each.
@@ -39,6 +40,7 @@ The following tools and set-up steps are required to run all tests correctly:
     - `java`: `$DEWASM_JAVA`, `$DEWASM_JAVAC`
     - `codon`: `$DEWASM_CODON`
     - `spinel`: `$DEWASM_SPINEL`
+    - `elisp`: `$DEWASM_EMACS`
 - **Testsuite submodules**: initialize them once with `git submodule update --init`.
 - **The `.wasm` apps cache**: initialize it once with `examples/apps/setup.sh`.
   Re-run it after pulling a change that moves an app to a new version.
