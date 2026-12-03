@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Convert a cached app with dewasm and run it in the chosen language.
 #
-#   `examples/apps/run.sh <app> <language> [args...]`
+#   `examples/apps/run.sh <language> <app> [args...]`
 #
 # A command app is converted with `--mode standalone`, and its arguments go to the program.
 # A library app is converted with `--mode library`, and `drivers/<app>.<extension>` follows it.
 # The driver calls the library and takes its input from the arguments.
 # Run `./setup.sh` first: the apps come from `cache/`.
-# The converted program and its build go to `out/<app>-<language>/`.
+# The converted program and its build go to `out/<language>-<app>/`.
 # `DEWASM` names a dewasm binary; without it, `cargo run --release` builds one.
 # `DEWASM_BASH` names a Bash 5 for the `bash` language, as in the tests.
 
@@ -19,8 +19,9 @@ cache=$here/cache
 
 usage() {
   cat >&2 <<'EOF'
-usage: examples/apps/run.sh <app> <language> [args...]
+usage: examples/apps/run.sh <language> <app> [args...]
 
+Languages: ruby, python, perl, bash, go, java, codon, elisp, vim9
 Command apps, whose arguments go to the program:
   cowsay, minigzip, mruby, qjs, rg, ruby, sqlite3, toywasm, wasm3
 Library apps, whose arguments go to the driver:
@@ -28,16 +29,14 @@ Library apps, whose arguments go to the driver:
   tree-sitter <json>             print the parse tree of a JSON text
   perl <program>                 run a Perl program
   exiftool <image> [options...]  print the EXIF tags of an image
-
-Languages: ruby, python, perl, bash, go, java, codon, elisp, vim9
 A library app runs in the languages that have its driver in drivers/.
 EOF
   exit 2
 }
 
 [ $# -ge 2 ] || usage
-app=$1
-lang=$2
+lang=$1
+app=$2
 shift 2
 
 case $app in
@@ -89,7 +88,7 @@ dewasm() {
   fi
 }
 
-out=$here/out/$app-$lang
+out=$here/out/$lang-$app
 rm -rf "$out"
 mkdir -p "$out"
 

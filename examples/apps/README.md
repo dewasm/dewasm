@@ -11,16 +11,16 @@ Run one directly to rebuild a single app after changing its version, for example
 
 ## Running an app
 
-`./run.sh <app> <language> [args...]` converts a cached app and runs it.
-The converted program and its build go to `out/<app>-<language>/`, which Git ignores.
+`./run.sh <language> <app> [args...]` converts a cached app and runs it.
+The converted program and its build go to `out/<language>-<app>/`, which Git ignores.
 
 ```console
 $ ./setup.sh
-$ ./run.sh qjs ruby -e 'console.log(6 * 7)'
+$ ./run.sh ruby qjs -e 'console.log(6 * 7)'
 42
-$ ./run.sh tree-sitter python '{"list": [1, 2]}'
+$ ./run.sh python tree-sitter '{"list": [1, 2]}'
 (document (object (pair key: (string (string_content)) value: (array (number) (number)))))
-$ ./run.sh perl go 'printf "%s\n", join ",", map { $_ * $_ } 1..5'
+$ ./run.sh go perl 'printf "%s\n", join ",", map { $_ * $_ } 1..5'
 1,4,9,16,25
 ```
 
@@ -68,10 +68,10 @@ Run `./setup.sh` first.
 | `minigzip` | [`zlib` 1.4](https://github.com/madler/zlib/releases/tag/v1.4), built from source with `wasi-sdk` | compression and decompression of binary data on stdio, the `gzip` stress test with identical output bytes that runs under **all five backends** (Phase 5b) |
 | `rg` (`ripgrep`) | [`ripgrep` 16.0.0](https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0), built with `cargo build --target wasm32-wasip1` | recursive directory search over a preopened fixture tree, byte-identical to `wasmtime --dir` (Ruby + Python + Go + Java, Phase 5b) |
 | `ruby` (CRuby) | [ruby.wasm 2.10.1](https://github.com/ruby/ruby.wasm/releases/tag/2.10.1) full build (official prebuilt) | CRuby 3.4 executed on the Ruby backend, the "Ruby on Ruby" goal example (Ruby + Python, heavy; Phase 5b) |
-| `pcap` (`libpcap`) | [`libpcap` 1.11.1](https://www.tcpdump.org/release/libpcap-1.11.1.tar.gz), built from source with `wasi-sdk` (reactor) | the BPF filter compiler of `libpcap` as a C-API library: `./run.sh pcap <language> 'tcp port 80'` prints the BPF program it compiles |
-| `tree-sitter` | [tree-sitter 0.27.2](https://github.com/tree-sitter/tree-sitter/releases/tag/v0.27.2) + [`tree-sitter-json` 0.24.8](https://github.com/tree-sitter/tree-sitter-json/releases/tag/v0.24.8), built from source with `wasi-sdk` (reactor) | the tree-sitter parsing runtime as a C-API library: `./run.sh tree-sitter <language> <json>` prints the parse tree's S-expression |
-| `perl` (`zeroperl`) | [`6over3/zeroperl`](https://github.com/6over3/zeroperl) (Perl 5.42), prebuilt wasm from the [`@6over3/zeroperl-ts`](https://www.npmjs.com/package/@6over3/zeroperl-ts) `npm` package | the Perl 5 interpreter (25 MB reactor) driven through its embedding C API: `./run.sh perl <language> <program>` runs a Perl program |
-| `exiftool` | [`6over3/exiftool`](https://github.com/6over3/exiftool) `src/exiftool` (ExifTool 13.42, Phil Harvey's `Image::ExifTool` written only in Perl, flattened), the driver script only, into `cache/exiftool-lib/`; runs on the cached `zeroperl.wasm` | a real Perl app: the ExifTool CLI extracts EXIF tags from a committed image fixture through the converted Perl reactor, exercising the SFS-embedded module tree + preopened script/image: `./run.sh exiftool <language> <image> [options...]` |
+| `pcap` (`libpcap`) | [`libpcap` 1.11.1](https://www.tcpdump.org/release/libpcap-1.11.1.tar.gz), built from source with `wasi-sdk` (reactor) | the BPF filter compiler of `libpcap` as a C-API library: `./run.sh <language> pcap 'tcp port 80'` prints the BPF program it compiles |
+| `tree-sitter` | [tree-sitter 0.27.2](https://github.com/tree-sitter/tree-sitter/releases/tag/v0.27.2) + [`tree-sitter-json` 0.24.8](https://github.com/tree-sitter/tree-sitter-json/releases/tag/v0.24.8), built from source with `wasi-sdk` (reactor) | the tree-sitter parsing runtime as a C-API library: `./run.sh <language> tree-sitter <json>` prints the parse tree's S-expression |
+| `perl` (`zeroperl`) | [`6over3/zeroperl`](https://github.com/6over3/zeroperl) (Perl 5.42), prebuilt wasm from the [`@6over3/zeroperl-ts`](https://www.npmjs.com/package/@6over3/zeroperl-ts) `npm` package | the Perl 5 interpreter (25 MB reactor) driven through its embedding C API: `./run.sh <language> perl <program>` runs a Perl program |
+| `exiftool` | [`6over3/exiftool`](https://github.com/6over3/exiftool) `src/exiftool` (ExifTool 13.42, Phil Harvey's `Image::ExifTool` written only in Perl, flattened), the driver script only, into `cache/exiftool-lib/`; runs on the cached `zeroperl.wasm` | a real Perl app: the ExifTool CLI extracts EXIF tags from a committed image fixture through the converted Perl reactor, exercising the SFS-embedded module tree + preopened script/image: `./run.sh <language> exiftool <image> [options...]` |
 | `toywasm` | [`toywasm` v76.0.0](https://github.com/yamt/toywasm/releases/tag/v76.0.0) `bin/toywasm` from the official `wasm32-wasi` release asset | a WebAssembly interpreter, itself compiled to wasm, converted to each backend and then interpreting a second cached wasm binary: `cowsay` run through the converted interpreter prints the same bytes as `cowsay` run directly (every backend) |
 | `cpython-sdk` | [CPython 3.14.10](https://www.python.org/ftp/python/3.14.10/Python-3.14.10.tar.xz), built from source with `wasi-sdk` by its own `Tools/wasm/wasi` | the interpreter as a static library (`libpython3.14.a`), its headers, and its standard library, for a program that embeds CPython; the `pygments.rb` recipe of `examples/rails/dewasm_cext` links a reactor against it, which Wizer pre-initializes and dewasm converts |
 | `mruby` | [`mruby` 4.1.0](https://github.com/mruby/mruby/archive/refs/tags/4.1.0.tar.gz) with its [Prism](https://github.com/ruby/prism) submodule, built from source with `wasi-sdk` and the `rake` of `mruby` | the `mruby` CLI, compiled with LLVM's SJLJ lowering so raise/rescue/ensure become wasm exception-handling instructions (`try_table`/`throw`); the exception-handling fixture: `mruby_eh_e2e!` runs raise, rescue, ensure, and retry through it on every backend but Bash |

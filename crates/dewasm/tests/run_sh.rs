@@ -40,7 +40,7 @@ fn assert_runs(args: &[&str], expect_stdout: &str) {
 fn run_sh_runs_a_command_app() {
     let AppCase { args, .. } = COWSAY_ARGS;
     assert_runs(
-        &[&["cowsay", "ruby"], args].concat(),
+        &[&["ruby", "cowsay"], args].concat(),
         COWSAY_ARGS.expect_stdout,
     );
 }
@@ -49,14 +49,14 @@ fn run_sh_runs_a_command_app() {
 fn run_sh_runs_a_library_app_with_its_driver() {
     let CApiCase { args, .. } = PCAP_COMPILE;
     assert_runs(
-        &[&["pcap", "ruby"], args].concat(),
+        &[&["ruby", "pcap"], args].concat(),
         PCAP_COMPILE.expect_stdout,
     );
 }
 
 #[test]
 fn run_sh_rejects_an_unknown_app_with_its_usage() {
-    let output = run_sh(&["no-such-app", "ruby"]);
+    let output = run_sh(&["ruby", "no-such-app"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).starts_with("usage: examples/apps/run.sh"));
 }
