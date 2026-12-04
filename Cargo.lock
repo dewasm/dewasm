@@ -460,6 +460,7 @@ dependencies = [
  "dewasm-backend-elisp",
  "dewasm-backend-go",
  "dewasm-backend-java",
+ "dewasm-backend-jq",
  "dewasm-backend-perl",
  "dewasm-backend-python",
  "dewasm-backend-ruby",
@@ -545,6 +546,19 @@ dependencies = [
 
 [[package]]
 name = "dewasm-backend-java"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "dewasm-backend",
+ "dewasm-core",
+ "dewasm-test-helper",
+ "regex",
+ "wast 263.0.0",
+ "wat",
+]
+
+[[package]]
+name = "dewasm-backend-jq"
 version = "0.2.0"
 dependencies = [
  "anyhow",
@@ -2300,6 +2314,7 @@ dependencies = [
  "dewasm-backend-elisp",
  "dewasm-backend-go",
  "dewasm-backend-java",
+ "dewasm-backend-jq",
  "dewasm-backend-perl",
  "dewasm-backend-python",
  "dewasm-backend-ruby",

@@ -32,6 +32,7 @@ dewasm-backend-perl.workspace = true
 dewasm-backend-elisp.workspace = true
 dewasm-backend-vim9.workspace = true
 dewasm-backend-awk.workspace = true
+dewasm-backend-jq.workspace = true
 dewasm-backend-go.workspace = true
 dewasm-backend-java.workspace = true
 
