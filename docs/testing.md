@@ -45,6 +45,7 @@ The following tools and set-up steps are required to run all tests correctly:
     - `elisp`: `$DEWASM_EMACS`
     - `vim9`: `$DEWASM_VIM`
     - `awk`: `$DEWASM_AWK`, which replaces `mawk`; the gawk and One True Awk cases always run `gawk` and `nawk`
+    - `jq`: `$DEWASM_JQ`
 - **Testsuite submodules**: initialize them once with `git submodule update --init`.
 - **The `.wasm` apps cache**: initialize it once with `examples/apps/setup.sh`.
   Re-run it after pulling a change that moves an app to a new version.
