@@ -96,9 +96,14 @@ fn debug_line_calibration_pins_source_lines() {
     // A base shifted by 1 or 5 bytes in either direction changes both lists.
     // `free` is the one-line function on line 53 of `alloc.c`.
     // `match_lit` spans lines 474 to 479 of `cowsay.c`, and its `return 1;` on 478 has no marker.
+    // Its `local.tee` on 475 stores a load from 476, so that statement maps to the load's 476.
     for (name, file, expected) in [
         ("free", "alloc.c", &[53][..]),
-        ("match_lit", "cowsay.c", &[474, 475, 476, 476, 477, 479][..]),
+        (
+            "match_lit",
+            "cowsay.c",
+            &[474, 476, 475, 476, 476, 477, 479][..],
+        ),
     ] {
         let positions = source_positions(&module, name);
         let lines: Vec<u32> = positions.iter().map(|&(_, line, _)| line).collect();

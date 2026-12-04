@@ -59,10 +59,10 @@ use dewasm_backend::masking::{
     shift_width, un_operand_context, MaskContext, ShiftCountMode,
 };
 use dewasm_backend::{
-    check_module_support, hex_string, is_boolean, is_ident, is_wasi_module, load_code, local_runs,
-    module_name_error, signed_view_rel_op, stmts_use_tail_calls, store_code, terminates, type_key,
-    wasi_bundled, Backend, CodeWriter, GenOptions, Mode, OutputFile, RuntimeBundler,
-    RuntimeLinkage, RuntimeScope, SupportStatus,
+    check_module_support, has_source_lines, hex_string, is_boolean, is_ident, is_wasi_module,
+    load_code, local_runs, module_name_error, signed_view_rel_op, stmts_use_tail_calls, store_code,
+    terminates, type_key, wasi_bundled, Backend, CodeWriter, GenOptions, Mode, OutputFile,
+    RuntimeBundler, RuntimeLinkage, RuntimeScope, SupportStatus,
 };
 use dewasm_core::feature::Feature;
 use dewasm_core::ir::{
@@ -300,10 +300,14 @@ impl Backend for PythonBackend {
 
         // The Exit/Trap handlers in the standalone main need these.
         // They need them even when the module itself never references them.
+        let source_trace = opts.mode == Mode::Standalone && has_source_lines(module);
         let mut extra_seeds = BTreeSet::new();
         if opts.mode == Mode::Standalone {
             extra_seeds.insert("rt/trap".to_string());
             extra_seeds.insert("rt/exit".to_string());
+            if source_trace {
+                extra_seeds.insert("rt/source_trace".to_string());
+            }
         }
 
         let (class_src, _) = generate_class_inner(
@@ -478,6 +482,12 @@ impl Backend for PythonBackend {
             w.line(format!("except {rt_name}.Trap as _e:"));
             w.indent();
             w.line("sys.stderr.write(\"trap: %s\\n\" % _e)");
+            if source_trace {
+                w.line(format!("for _l in {rt_name}.source_trace(_e, __file__):"));
+                w.indent();
+                w.line("sys.stderr.write(_l + \"\\n\")");
+                w.dedent();
+            }
             w.line("sys.exit(134)");
             w.dedent();
         }

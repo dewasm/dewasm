@@ -74,6 +74,31 @@ They therefore come after `<program>`, whereas `wasmtime` consumes its own befor
 | `--dir` with no argument | `--dir requires a HOST::GUEST argument` on `stderr`, process exits **1**. |
 | `--env` with no argument | `--env requires a NAME[=VAL] argument` on `stderr`, process exits **1**. |
 
+## Trap trace
+
+With `--dwarf-line` and a module that has DWARF line data, a program also prints where a trap was.
+Ruby, Python, Perl, Bash, Go, and Java print one line per frame after the `trap:` line.
+The innermost frame comes first.
+A frame names its generated function and the source line of the nearest marker above it:
+
+```console
+$ dewasm prog.wasm --target ruby --mode standalone --dwarf-line --function-names -o prog.rb
+$ ruby prog.rb
+trap: integer divide by zero
+    at _f10_divide (src/prog.c:7)
+    at _f13_main (src/prog.c:28)
+    at _f9__start (wasisdk://v34.0/src/wasi-libc/libc-bottom-half/crt/crt1-command.c:55)
+```
+
+The program reads its own file to find the markers, so the file must stay where it ran from.
+Java looks for `Main.java` in the directory of its class files, or next to the source it ran.
+Go needs no file: its `//line` directives give each frame its source position.
+Go joins a relative source file name to the directory of the generated file.
+A frame with no marker above it in its function is left out, such as a frame of the runtime.
+A function the compiler inlined has no frame of its own, so its line shows in its caller's frame.
+Codon, Spinel, Emacs Lisp, and Vim9 script print the `trap:` line alone.
+Without `--dwarf-line`, every program prints the `trap:` line alone.
+
 ## Bash `--dir`
 
 The Bash backend honors `--dir` with real WASI file system support.

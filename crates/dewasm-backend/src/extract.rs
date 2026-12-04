@@ -24,7 +24,7 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-use dewasm_core::ir::{BrTarget, Expr, Func, FuncType, Module, Stmt, Temp, ValType};
+use dewasm_core::ir::{BrTarget, Expr, Func, FuncType, Module, SourcePos, Stmt, Temp, ValType};
 
 /// Extraction thresholds; each backend picks its own values.
 #[derive(Clone, Copy, Debug)]
@@ -91,6 +91,7 @@ pub fn extract_funcs(
             types: &mut types,
             synths: &mut synths,
             base_idx,
+            marker: None,
         };
         walk_seq(body, &mut cx, false);
     }
@@ -119,6 +120,9 @@ struct Cx<'a> {
     synths: &'a mut Vec<Func>,
     /// Function index of the first generated function.
     base_idx: u32,
+    /// The last source marker before the statement being walked, in text order.
+    /// A marker gives a position to each statement below it, up to the next one.
+    marker: Option<SourcePos>,
 }
 
 /// `in_try` is true inside any `try_table` of the same function.
@@ -127,6 +131,9 @@ struct Cx<'a> {
 /// So throw-capable regions are refused there.
 fn walk_seq(seq: &mut [Stmt], cx: &mut Cx, in_try: bool) {
     for stmt in seq.iter_mut() {
+        if let Stmt::SourceLine(pos) = stmt {
+            cx.marker = Some(*pos);
+        }
         if let Stmt::Loop { label, body } = stmt {
             // A loop nothing branches back to runs its body once.
             // A call there gains no compilation.
@@ -298,7 +305,12 @@ fn plan_extraction(
 }
 
 fn apply(body: &mut Vec<Stmt>, j: usize, k: usize, ext: Extraction, cx: &mut Cx) {
+    // Moving the region must not move a statement to another source position.
+    // So the region starts with the marker in effect at its start.
+    // Its last marker follows the call, for the statements after it.
+    let entry_marker = last_marker(&body[..j]).or(cx.marker);
     let mut region: Vec<Stmt> = body.drain(j..k).collect();
+    let exit_marker = last_marker(&region).filter(|pos| Some(*pos) != entry_marker);
 
     // Renumber caller locals into the extracted function's local index space.
     // The order is local parameters, then temp parameters, then its own locals.
@@ -335,6 +347,9 @@ fn apply(body: &mut Vec<Stmt>, j: usize, k: usize, ext: Extraction, cx: &mut Cx)
         Var::Local(i) => cx.local_tys[i as usize],
         Var::Temp(t) => t.ty,
     });
+    if let Some(pos) = entry_marker {
+        region.insert(0, Stmt::SourceLine(pos));
+    }
     match ext.live_out {
         Some(Var::Local(i)) => region.push(Stmt::Return {
             values: vec![Expr::LocalGet(map[&i])],
@@ -372,7 +387,7 @@ fn apply(body: &mut Vec<Stmt>, j: usize, k: usize, ext: Extraction, cx: &mut Cx)
         .map(|i| Expr::LocalGet(*i))
         .chain(ext.arg_temps.iter().map(|t| Expr::Temp(*t)))
         .collect();
-    let replacement: Vec<Stmt> = match ext.live_out {
+    let mut replacement: Vec<Stmt> = match ext.live_out {
         None => vec![Stmt::Call {
             func: func_idx,
             args,
@@ -405,7 +420,19 @@ fn apply(body: &mut Vec<Stmt>, j: usize, k: usize, ext: Extraction, cx: &mut Cx)
             ]
         }
     };
+    replacement.extend(exit_marker.map(Stmt::SourceLine));
     body.splice(j..j, replacement);
+}
+
+/// The last source marker in `stmts` in text order, nested statements included.
+fn last_marker(stmts: &[Stmt]) -> Option<SourcePos> {
+    stmts.iter().rev().find_map(|stmt| match stmt {
+        Stmt::SourceLine(pos) => Some(*pos),
+        _ => {
+            let seqs: Vec<&[Stmt]> = stmt.child_seqs().collect();
+            seqs.into_iter().rev().find_map(last_marker)
+        }
+    })
 }
 
 /// Whether every branch inside `stmt` lands on a frame opened inside `stmt` itself.

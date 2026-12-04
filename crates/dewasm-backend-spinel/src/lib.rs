@@ -47,6 +47,8 @@ pub fn dialect() -> Dialect<'static> {
         bundler: bundler(),
         i64: I64Repr::SignedWord,
         folds_float_identities: true,
+        // A Spinel exception's `backtrace` is always empty (measured with `spinel` 13ec486).
+        has_backtraces: false,
     }
 }
 

@@ -36,3 +36,5 @@ dewasm-backend-java.workspace = true
 
 [dev-dependencies]
 dewasm-test-helper.workspace = true
+# The trap trace test generates a fixture's DWARF line table.
+wat = { workspace = true, features = ["dwarf"] }

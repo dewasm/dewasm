@@ -53,6 +53,7 @@ struct Cli {
     data_file: Option<PathBuf>,
 
     /// Parse the module's DWARF .debug_* sections and emit source-position markers.
+    /// A standalone Ruby, Python, Perl, Bash, Go, or Java program then prints a trap's frames.
     #[arg(long)]
     dwarf_line: bool,
 

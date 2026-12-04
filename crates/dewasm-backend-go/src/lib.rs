@@ -46,9 +46,9 @@ use std::sync::OnceLock;
 
 use anyhow::Result;
 use dewasm_backend::{
-    check_module_support, hex_string, is_ident, is_wasi_module, module_name_error,
-    stmts_use_tail_calls, type_key, wasi_bundled, Backend, CodeWriter, GenOptions, Mode,
-    OutputFile, RuntimeBundler, RuntimeScope, SupportStatus,
+    check_module_support, has_source_lines, hex_string, is_ident, is_wasi_module,
+    module_name_error, stmts_use_tail_calls, type_key, wasi_bundled, Backend, CodeWriter,
+    GenOptions, LinePrefix, Mode, OutputFile, RuntimeBundler, RuntimeScope, SupportStatus,
 };
 use dewasm_core::feature::Feature;
 use dewasm_core::ir::{
@@ -289,6 +289,9 @@ fn generate_source(module: &Module, opts: &GenOptions) -> Result<String> {
         // main's recover arm references these runtime types.
         gen.use_unit("rt/trap");
         gen.use_unit("rt/exit");
+        if has_source_lines(module) {
+            gen.use_unit("rt/source_trace");
+        }
     } else if wasi {
         // Library-mode WASI output is driven by host glue that instantiates and calls `_start`.
         // That glue needs to catch a `proc_exit` (`rtExit`) to read the exit code.
@@ -342,7 +345,7 @@ fn generate_source(module: &Module, opts: &GenOptions) -> Result<String> {
 
     if standalone {
         out.push('\n');
-        out.push_str(&main_func(&type_name, wasi));
+        out.push_str(&main_func(&type_name, wasi, has_source_lines(module)));
     } else {
         // Mark the always-present `fmt` import used, so appended glue can rely on it (see above).
         out.push_str("\nvar _ = fmt.Sprint\n");
@@ -371,6 +374,7 @@ fn scan_imports(bundle: &str, standalone: bool) -> Vec<String> {
         ("runtime.", "runtime"),
         ("os.", "os"),
         ("sort.", "sort"),
+        ("strconv.", "strconv"),
         ("strings.", "strings"),
         ("syscall.", "syscall"),
         ("time.", "time"),
@@ -434,7 +438,29 @@ fn import_block(imports: &[String]) -> String {
     out
 }
 
-fn main_func(type_name: &str, wasi: bool) -> String {
+/// Whether a generated line, without its indentation, can panic or call.
+/// Only such a line can be the position of a frame, so only it needs a `/*line*/` directive.
+/// The others close a block, branch, or name a constant `case` or a label.
+fn can_panic_or_call(line: &str) -> bool {
+    let word = line.split([' ', ':']).next().unwrap_or("");
+    let constant_case = line
+        .strip_prefix("case ")
+        .and_then(|rest| rest.strip_suffix(':'))
+        .is_some_and(|values| {
+            values
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b == b',' || b == b' ')
+        });
+    let label = line.strip_suffix(':').is_some_and(|name| {
+        !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    });
+    !(matches!(line, "}" | "} else {" | "default:")
+        || matches!(word, "break" | "continue" | "goto")
+        || constant_case
+        || label)
+}
+
+fn main_func(type_name: &str, wasi: bool, source_trace: bool) -> String {
     // Standalone WASI parses the runtime interface.
     // A leading run of `--dir HOST::GUEST` flags mounts host directories at guest paths.
     // `--env NAME=VAL` flags in that run give the guest its only variables.
@@ -517,6 +543,13 @@ fn main_func(type_name: &str, wasi: bool) -> String {
     } else {
         ("", "nil", "nil", "nil")
     };
+    let trace = if source_trace {
+        "\t\t\t\tfor _, l := range Rt.source_trace() {\n\
+         \t\t\t\t\tos.Stderr.WriteString(l + \"\\n\")\n\
+         \t\t\t\t}\n"
+    } else {
+        ""
+    };
     format!(
         "func main() {{\n\
          {arg_setup}\
@@ -528,6 +561,7 @@ fn main_func(type_name: &str, wasi: bool) -> String {
          \t\t\t\tos.Exit(e.code)\n\
          \t\t\tcase *rtTrap:\n\
          \t\t\t\tos.Stderr.WriteString(\"trap: \" + e.msg + \"\\n\")\n\
+         {trace}\
          \t\t\t\tos.Exit(134)\n\
          \t\t\tdefault:\n\
          \t\t\t\tpanic(r)\n\
@@ -968,8 +1002,10 @@ impl<'a> Gen<'a> {
         for (i, func) in self.module.funcs.iter().enumerate() {
             w.line("");
             let idx = self.module.num_imported_funcs() as usize + i;
+            self.unset_source_position(w);
             self.function(w, idx as u32, func);
         }
+        self.unset_source_position(w);
         if self.spec {
             w.line("");
             self.emit_invoke_method(w);
@@ -1589,6 +1625,17 @@ impl<'a> Gen<'a> {
         type_key(self.module.func_type(func_idx), ty_suffix)
     }
 
+    /// End the source position of the last marker, so the code after it takes none.
+    /// A `//line` directive with no file name and no column gives the lines after it an empty name.
+    /// A panic then names such a frame `??`, and the trap trace leaves it out.
+    /// A no-op without markers.
+    fn unset_source_position(&self, w: &mut CodeWriter) {
+        if has_source_lines(self.module) {
+            w.set_line_prefix(None);
+            w.raw("//line :1\n");
+        }
+    }
+
     /// A structural key for a function type ([`type_key`]).
     /// It is spelled with this backend's own [`ty_suffix`].
     /// A table is only ever shared between artifacts of one backend.
@@ -1801,6 +1848,14 @@ impl<'a> Gen<'a> {
                 } else {
                     w.raw(format!("//line {file}:{}\n", pos.line));
                 }
+                // Go counts the lines after a `//line` directive on from its line.
+                // So a later line that can panic or call restates the position in a `/*line*/`.
+                // With a column and no file name, that directive keeps the file of the last one.
+                w.set_line_prefix(Some(LinePrefix {
+                    text: format!("/*line :{}:{}*/ ", pos.line, pos.col.max(1)),
+                    wanted: can_panic_or_call,
+                    skip_next: true,
+                }));
             }
             // Every other statement is a leaf.
             // `simple_stmt` matches all of them exhaustively.
