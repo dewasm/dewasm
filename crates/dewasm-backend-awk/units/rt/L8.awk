@@ -1,5 +1,5 @@
 # requires: rt/Oob
-# Memory is the array `Rt_M` of 32-bit words, little-endian: byte A is in word int(A / 4).
+# Memory is the array `Rt_M` of 32-bit words, little-endian: byte A is in word `int(A / 4)`.
 # A word never written reads as 0.
 function Rt_L8(a,  r) {
   if (a >= Rt_MS) return Rt_Oob()

@@ -1,6 +1,7 @@
-# Append the bytes of the string S and a NUL to the array B from index N on; the result is the new N.
+# Append the bytes of the string S and a NUL to the array B from index N on.
+# The result is the new N.
 # A string of printable ASCII maps through `index`; any other goes through `od`.
-# Under a UTF-8 locale, gawk and the One True Awk read a string as characters, not bytes.
+# Under UTF-8, gawk and the One True Awk read a string as characters, not bytes.
 function Rt_Wasi_Bytes(s, b, n,  i, q, line, f, k, j) {
   if (s ~ /^[ -~]*$/) {
     for (i = 1; i <= length(s); i++)

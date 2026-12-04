@@ -256,7 +256,7 @@ impl Backend for AwkBackend {
         let mut out = generate_inner(module, name, mode, opts.default_wasi, opts.function_names)?;
         if opts.mode == Mode::Standalone {
             out.push('\n');
-            out.push_str(&standalone_main(&format!("{}.awk", opts.module_name), wasi));
+            out.push_str(&standalone_main(wasi));
         }
         Ok(vec![OutputFile {
             name: format!("{}.awk", opts.module_name),
@@ -270,13 +270,13 @@ impl Backend for AwkBackend {
 /// No directory can be preopened, so `--dir` flags are read and dropped.
 /// An `--env` name given twice keeps its first position and its last value, as Wasmtime does.
 /// It exits with the guest's `proc_exit` code, 134 on a trap, and 0 otherwise.
-fn standalone_main(file: &str, wasi: bool) -> String {
+/// awk does not pass the name of its program file, so the guest's `argv[0]` is the fixed `main`.
+fn standalone_main(wasi: bool) -> String {
     let set_wasi = if wasi {
         format!(
-            "  main_argv[0] = {}\n  main_argc = 1\n  \
+            "  main_argv[0] = \"{STANDALONE_NAME}\"\n  main_argc = 1\n  \
              for (; i < ARGC; i++) main_argv[main_argc++] = ARGV[i]\n  \
-             for (k = 0; k < nkeys; k++) main_envv[k] = env[keys[k]]\n  main_envc = nkeys\n",
-            awk_string(file.as_bytes())
+             for (k = 0; k < nkeys; k++) main_envv[k] = env[keys[k]]\n  main_envc = nkeys\n"
         )
     } else {
         String::new()
@@ -364,7 +364,8 @@ fn header(name: &str, params: &[String], locals: &[String]) -> String {
 /// `+ 0` would too, but it turns -0 into +0.
 ///
 /// An awk string literal of `bytes`.
-/// A byte outside printable ASCII is an octal escape, so no locale reads it as part of a character.
+/// A byte outside printable ASCII is an octal escape.
+/// So no character encoding of the environment reads it as part of a character.
 pub fn awk_string(bytes: &[u8]) -> String {
     let mut out = String::from("\"");
     for &b in bytes {
@@ -471,7 +472,7 @@ impl AwkWriter {
     }
 }
 
-/// 2^32, the modulus of an i32.
+/// 2^32: an i32 is a value modulo 2^32.
 const M32: i128 = 1 << 32;
 const M32S: &str = "4294967296";
 
@@ -1494,7 +1495,7 @@ impl<'a> Gen<'a> {
         }
     }
 
-    /// Assign the words `lo` and `hi` to `dst` and `dh`, in an order that reads each before it changes.
+    /// Assign the words `lo` and `hi` to `dst` and `dh`, reading each word before it changes.
     fn assign_pair(&self, w: &mut AwkWriter, dst: &str, dh: &str, lo: String, hi: String) {
         if !mentions(&hi, dst) {
             self.flush_pre(w);

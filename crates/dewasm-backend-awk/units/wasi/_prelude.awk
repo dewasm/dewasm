@@ -3,7 +3,7 @@
 # `Api_argc` and `Api_envc` are their counts; the host or the standalone main sets all four.
 # With `Api_capture` set, the bytes written to descriptors 1 and 2 go to `Api_output` instead.
 # `Api_noutput` counts them.
-# `Rt_wasi_ch[b]` is the string of the byte B, an octal escape so that no locale changes it.
+# `Rt_wasi_ch[b]` is the string of the byte B, an octal escape so that no encoding changes it.
 function Rt_WasiInit() {
   Rt_wasi_on = 1
   Rt_wasi_ch[1] = "\001"; Rt_wasi_ch[2] = "\002"; Rt_wasi_ch[3] = "\003"; Rt_wasi_ch[4] = "\004"

@@ -1,5 +1,5 @@
 # Read all of standard input once, as decimal bytes from `od`, into `Rt_wasi_in`.
-# `od` reads the bytes unchanged, NUL and a final newline included, whatever the locale.
+# `od` reads the bytes unchanged, NUL and a final newline included, under any encoding.
 function Rt_Wasi_Input(  q, line, f, k, j) {
   if (Rt_wasi_inread) return
   Rt_wasi_inread = 1

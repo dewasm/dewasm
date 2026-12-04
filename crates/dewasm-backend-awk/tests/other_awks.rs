@@ -8,7 +8,7 @@
 //! So it cannot call a function of more than 24 parameter words.
 //!
 //! The library and multi-module cases are left to `e2e.rs`.
-//! Their glue writes bytes with `printf "%c"`, which gawk writes as a character of the locale.
+//! Their glue writes bytes with `printf "%c"`, which gawk under UTF-8 writes as a character.
 
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -28,7 +28,7 @@ impl BackendUnderTest for OtherAwk {
         &AwkBackend
     }
 
-    /// The gawk of mise is a script that puts its directory first on `PATH`, then runs gawk.
+    /// The gawk of `mise` is a script that puts its directory first on `PATH`, then runs gawk.
     /// gawk names the program it runs as, so a test of the guest's `PATH` sees the `PATH` it got.
     fn interpreter(&self) -> PathBuf {
         let awk = runs_awk(self.0)

@@ -1,10 +1,10 @@
 //! awk side of the shared specification harness: it converts modules with this backend.
 //! Every module of a file goes into one program, under the module name `m<N>`.
-//! An assertion is a call of a `H_ck` helper after the invocation it checks.
+//! An assertion is a call of a `H_ck` helper after the call it checks.
 //! A result is compared by bit pattern, so a float is checked through `H__F32Bits`/`H__F64Bits`.
 //!
-//! The harness writes an invocation as the statements that fill its arguments,
-//! the separator `\x1f`, the expression that calls it, `\x1f`, and the module name.
+//! The harness writes a call as three parts, each two separated by `\x1f`.
+//! They are the statements that fill its arguments, the expression that calls, and the module name.
 //!
 //! The generic harness lives in `dewasm-test-helper`.
 
@@ -80,7 +80,7 @@ impl BackendUnderTest for AwkSpec {
     }
 }
 
-/// The parts of an invocation: its statements, its expression, and its module name.
+/// The parts of a call: its statements, its expression, and its module name.
 fn parts(call: &str) -> (&str, &str, &str) {
     let mut it = call.split('\x1f');
     let prep = it.next().unwrap_or("");
