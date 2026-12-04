@@ -25,7 +25,8 @@
 //!   It drops when the count's exact rendering provably sits in range.
 //!
 //! Soundness rests on the targets' integers being arbitrary-precision two's complement.
-//! Those targets are Ruby, Python, and Perl.
+//! Ruby and Python are such targets.
+//! Perl is not, so the analysis takes an [`IntModel`] that describes Perl's integers.
 //! Three facts make it sound:
 //!
 //! - An unmasked value is congruent to the masked value modulo 2^w.
@@ -39,6 +40,28 @@
 //! So it drops in every context.
 
 use std::collections::BTreeMap;
+
+/// The integer semantics of the target a backend emits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IntModel {
+    /// Arbitrary-precision two's complement: Ruby and Python.
+    Unbounded,
+    /// Perl's 64-bit integers, outside `use integer`.
+    ///
+    /// `+` and `-` are exact while the result stays in `[-2^63, 2^64)`; past that it is a float.
+    /// The bound guard keeps every exposed value inside the limit, so their sums stay exact.
+    /// `&`, `|`, `^`, and `<<` read their operands as 64-bit unsigned words.
+    /// So their result is the two's-complement result modulo 2^64, in `[0, 2^64)`.
+    /// A negative or wrapped result is then a different number, though a congruent one.
+    /// The analysis bounds such a result as `[0, 2^64)`, which is never within the limit.
+    /// Under a modular consumer, a bitwise operator's operands render masked.
+    /// Its result would otherwise reach a `+` near 2^64 and lose bits as a float.
+    /// Only a reducing consumer reads that result through a mask of its own.
+    /// The backend emits `mul`, the i64 `add`/`sub`, and `shr_s` through masking helpers.
+    /// So those carry no mask the analysis could skip.
+    /// The helpers use `use integer`, which wraps modulo 2^64, so their operands may be unmasked.
+    Perl,
+}
 
 use dewasm_core::ir::{BinOp, BrTarget, Expr, Func, LoadOp, Stmt, Temp, UnOp, ValType};
 
@@ -169,18 +192,7 @@ pub enum ShiftCountMode {
 /// So the in-range proof is judged on the `Masked` rendering.
 /// An `InRange` site must then emit that rendering.
 pub fn shift_count_mode(e: &Expr, bits: u32, limit: i128) -> ShiftCountMode {
-    if matches!(e, Expr::I32Const(_) | Expr::I64Const(_)) {
-        return match count_bound(e, bits).0 {
-            0 => ShiftCountMode::Identity,
-            c => ShiftCountMode::Constant(c),
-        };
-    }
-    let b = Elision::none(limit).bound(e, bits, MaskContext::Masked);
-    if b.lo >= 0 && b.hi < i128::from(bits) {
-        ShiftCountMode::InRange
-    } else {
-        ShiftCountMode::Masked
-    }
+    Elision::none(limit).shift_count_mode(e, bits)
 }
 
 /// The width `op` reduces its shift count modulo.
@@ -267,6 +279,7 @@ impl Bound {
 /// A loop-carried definition whose unmasked updates compound past the limit returns to must-mask.
 /// It keeps its masks.
 pub struct Elision {
+    model: IntModel,
     limit: i128,
     locals: BTreeMap<u32, Bound>,
     temps: BTreeMap<Temp, Bound>,
@@ -275,10 +288,57 @@ pub struct Elision {
 impl Elision {
     /// The empty analysis: no variable is tracked, so only within-tree elision applies.
     pub fn none(limit: i128) -> Elision {
+        Elision::none_in(IntModel::Unbounded, limit)
+    }
+
+    /// [`Elision::none`] for a target whose integers follow `model`.
+    pub fn none_in(model: IntModel, limit: i128) -> Elision {
         Elision {
+            model,
             limit,
             locals: BTreeMap::new(),
             temps: BTreeMap::new(),
+        }
+    }
+
+    /// The [`bin_operand_context`] of the target's integer model.
+    /// Under [`IntModel::Perl`], a bitwise operator under a modular consumer gets masked operands.
+    pub fn operand_context(
+        &self,
+        op: BinOp,
+        k: usize,
+        sibling: &Expr,
+        ctx: MaskContext,
+    ) -> MaskContext {
+        use BinOp::*;
+        let base = bin_operand_context(op, k, sibling, ctx);
+        let bitwise = matches!(op, I32And | I64And | I32Or | I64Or | I32Xor | I64Xor);
+        // A constant AND yields `Reducing`; only the passed-through `Modular` changes.
+        if self.model == IntModel::Perl
+            && bitwise
+            && ctx == MaskContext::Modular
+            && base == MaskContext::Modular
+        {
+            MaskContext::Masked
+        } else {
+            base
+        }
+    }
+
+    /// [`ShiftCountMode`] for the count `e` of a `bits`-wide shift.
+    /// See the free [`shift_count_mode`].
+    pub fn shift_count_mode(&self, e: &Expr, bits: u32) -> ShiftCountMode {
+        if matches!(e, Expr::I32Const(_) | Expr::I64Const(_)) {
+            return match count_bound(e, bits).0 {
+                0 => ShiftCountMode::Identity,
+                c => ShiftCountMode::Constant(c),
+            };
+        }
+        let b = self.bound(e, bits, MaskContext::Masked);
+        if b.lo >= 0 && b.hi < i128::from(bits) {
+            ShiftCountMode::InRange
+        } else {
+            ShiftCountMode::Masked
         }
     }
 
@@ -492,11 +552,13 @@ impl Elision {
                     return Bound::new(0, 1);
                 }
                 match op {
-                    I32And | I64And | I32Or | I64Or | I32Xor | I64Xor => bitwise_bound(
-                        matches!(op, I32And | I64And),
-                        self.bound(a, bits, bin_operand_context(*op, 0, b, ctx)),
-                        self.bound(b, bits, bin_operand_context(*op, 1, a, ctx)),
-                    ),
+                    I32And | I64And | I32Or | I64Or | I32Xor | I64Xor => {
+                        self.word_result(bitwise_bound(
+                            matches!(op, I32And | I64And),
+                            self.bound(a, bits, self.operand_context(*op, 0, b, ctx)),
+                            self.bound(b, bits, self.operand_context(*op, 1, a, ctx)),
+                        ))
+                    }
                     I32ShrU | I64ShrU => {
                         let ba = self.bound(a, bits, Masked);
                         let (cmin, cmax) = count_bound(b, bits);
@@ -512,6 +574,17 @@ impl Elision {
         }
     }
 
+    /// The interval of a bitwise operator's or `<<`'s result, from its two's-complement interval.
+    /// Under [`IntModel::Perl`], a result outside `[0, 2^64)` comes out as a different word.
+    fn word_result(&self, b: Bound) -> Bound {
+        let word = Bound::masked(64);
+        if self.model == IntModel::Perl && !(b.lo >= word.lo && b.hi <= word.hi) {
+            word
+        } else {
+            b
+        }
+    }
+
     /// The interval of `e`'s value rendered without its own result mask, and that mask's width.
     /// It is `None` when `e` carries no mask of its own.
     fn raw_bound(&self, e: &Expr) -> Option<(Bound, u32)> {
@@ -519,13 +592,18 @@ impl Elision {
         use MaskContext::Modular;
         match e {
             Expr::Un(UnOp::I32WrapI64, a) => Some((self.bound(a, 64, Modular), 32)),
+            Expr::Bin(I32Mul | I64Add | I64Sub | I64Mul | I32ShrS | I64ShrS, ..)
+                if self.model == IntModel::Perl =>
+            {
+                None
+            }
             Expr::Bin(op, a, b) => {
                 let bits = match op {
                     I32Add | I32Sub | I32Mul | I32Shl | I32ShrS => 32,
                     I64Add | I64Sub | I64Mul | I64Shl | I64ShrS => 64,
                     _ => return None,
                 };
-                let ba = self.bound(a, bits, bin_operand_context(*op, 0, b, Modular));
+                let ba = self.bound(a, bits, self.operand_context(*op, 0, b, Modular));
                 let bb = |b: &Expr| self.bound(b, bits, Modular);
                 let raw = match op {
                     I32Add | I64Add => {
@@ -555,11 +633,17 @@ impl Elision {
                             shl(ba.hi, cmin),
                             shl(ba.hi, cmax),
                         ];
-                        Bound::new(*c.iter().min().unwrap(), *c.iter().max().unwrap())
+                        let raw = Bound::new(*c.iter().min().unwrap(), *c.iter().max().unwrap());
+                        // A count that folds to 0 emits the operand alone, with no `<<`.
+                        if self.shift_count_mode(b, bits) == ShiftCountMode::Identity {
+                            raw
+                        } else {
+                            self.word_result(raw)
+                        }
                     }
                     // The backend emits the `Masked` operand itself, with no signed view.
                     I32ShrS | I64ShrS
-                        if shift_count_mode(b, bits, self.limit) == ShiftCountMode::Identity =>
+                        if self.shift_count_mode(b, bits) == ShiftCountMode::Identity =>
                     {
                         ba
                     }
@@ -1708,5 +1792,111 @@ mod dataflow {
         let product = bin(BinOp::I32Mul, local(1), local(1));
         assert!(el.elides_mask(&product, Modular));
         assert!(!Elision::none(LIMIT).elides_mask(&product, Modular));
+    }
+}
+
+/// [`IntModel::Perl`]: the analysis bounds each value as Perl holds it.
+#[cfg(test)]
+mod perl_model {
+    use super::*;
+    use MaskContext::{Masked, Modular, Reducing};
+
+    const LIMIT: i128 = 1 << 62;
+
+    fn perl() -> Elision {
+        Elision::none_in(IntModel::Perl, LIMIT)
+    }
+
+    fn local(idx: u32) -> Expr {
+        Expr::LocalGet(idx)
+    }
+
+    fn bin(op: BinOp, a: Expr, b: Expr) -> Expr {
+        Expr::Bin(op, Box::new(a), Box::new(b))
+    }
+
+    fn c32(v: u32) -> Expr {
+        Expr::I32Const(v)
+    }
+
+    #[test]
+    fn a_bitwise_operand_under_a_modular_consumer_is_masked() {
+        // `(x - y) | z` feeds an add, so the difference stays masked.
+        // Unmasked and negative, it would make `|` yield a word near 2^64, which the add overflows.
+        let diff = bin(BinOp::I32Sub, local(0), local(1));
+        let or = bin(BinOp::I32Or, diff.clone(), local(2));
+        assert_eq!(
+            perl().operand_context(BinOp::I32Or, 0, &local(2), Modular),
+            Masked
+        );
+        assert_eq!(
+            bin_operand_context(BinOp::I32Or, 0, &local(2), Modular),
+            Modular
+        );
+        assert!(perl().elides_mask(&bin(BinOp::I32Add, or, c32(5)), Modular));
+        assert!(!perl().elides_mask(&diff, Masked));
+    }
+
+    #[test]
+    fn a_bitwise_operand_under_a_reducing_consumer_stays_modular() {
+        assert_eq!(
+            perl().operand_context(BinOp::I32Or, 0, &local(2), Reducing),
+            Modular
+        );
+        assert_eq!(
+            perl().operand_context(BinOp::I32And, 0, &c32(255), Modular),
+            Reducing
+        );
+    }
+
+    #[test]
+    fn a_shift_of_a_possibly_negative_operand_is_a_full_word() {
+        let shl = bin(
+            BinOp::I32Shl,
+            bin(BinOp::I32Sub, local(0), local(1)),
+            c32(2),
+        );
+        assert!(elides_mask(&shl, Modular, LIMIT));
+        assert!(!perl().elides_mask(&shl, Modular));
+        assert!(perl().elides_mask(&shl, Reducing));
+    }
+
+    #[test]
+    fn a_shift_by_zero_keeps_the_operand_bound() {
+        // No `<<` is emitted, so the negative difference stays as it is.
+        let shl = bin(
+            BinOp::I32Shl,
+            bin(BinOp::I32Sub, local(0), local(1)),
+            c32(32),
+        );
+        assert!(perl().elides_mask(&shl, Modular));
+    }
+
+    #[test]
+    fn an_i64_shift_needs_no_mask_since_perl_wraps_it() {
+        let shl = bin(BinOp::I64Shl, local(0), Expr::I64Const(3));
+        assert!(perl().elides_mask(&shl, Masked));
+        assert!(!elides_mask(&shl, Masked, LIMIT));
+    }
+
+    #[test]
+    fn helper_sites_carry_no_mask_to_skip() {
+        let small = bin(BinOp::I32And, local(0), c32(15));
+        for op in [BinOp::I32Mul, BinOp::I32ShrS] {
+            let e = bin(op, small.clone(), c32(1));
+            assert!(elides_mask(&e, Modular, LIMIT), "{op:?}");
+            assert!(!perl().elides_mask(&e, Modular), "{op:?}");
+        }
+        let sum = bin(BinOp::I64Add, Expr::I64Const(1), Expr::I64Const(2));
+        assert!(!perl().elides_mask(&sum, Reducing));
+    }
+
+    #[test]
+    fn an_unbounded_target_is_unchanged() {
+        let el = Elision::none(LIMIT);
+        assert_eq!(
+            el.operand_context(BinOp::I32Or, 0, &local(2), Modular),
+            Modular
+        );
     }
 }

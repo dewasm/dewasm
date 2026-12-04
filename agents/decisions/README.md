@@ -140,6 +140,7 @@ An entry is numbered: `<N>-<slug>.md`, cited as "decision N".
 | 111 | [Emacs Lisp Backend Lowering](111-elisp-backend-lowering.md) | Accepted |
 | 112 | [Vim9 Script Backend Lowering](112-vim9-backend-lowering.md) | Accepted |
 | 113 | [Remove the NES Example and Its Frame Test](113-remove-nes-example.md) | Accepted |
+| 114 | [Perl Mask Elision Through a Perl Integer Model](114-perl-mask-elision-integer-model.md) | Accepted |
 
 ## Adding a new decision
 

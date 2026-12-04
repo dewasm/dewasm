@@ -3,6 +3,8 @@
 //! Lowering conventions:
 //! - i32/i64 are masked-unsigned Perl integers (IV/UV).
 //!   Signed views via `Rt::s32`/`Rt::s64` appear only where an instruction needs them.
+//!   A site's own result mask is skipped where the shared mask analysis allows it.
+//!   The analysis runs on `IntModel::Perl`, which keeps every exposed value an exact integer.
 //!   Some operations have intermediates beyond the NV-exact range.
 //!   These are i32 `mul`, all i64 `add`/`sub`/`mul`, `div`/`rem`, and `shr_s`.
 //!   Their runtime helpers use tightly-scoped `use integer` blocks.
@@ -35,6 +37,9 @@ use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use anyhow::Result;
+use dewasm_backend::masking::{
+    fold_and_chain, shift_width, un_operand_context, Elision, IntModel, MaskContext, ShiftCountMode,
+};
 use dewasm_backend::{
     check_module_support, hex_string, is_boolean, is_ident, is_wasi_module, local_runs,
     module_name_error, signed_view_rel_op, stmts_use_tail_calls, type_key, wasi_bundled, Backend,
@@ -1363,18 +1368,18 @@ impl<'a> Gen<'a> {
                 self.use_unit("memory/copy");
                 w.line(format!(
                     "$self->{{memory}}->copy({}, {}, {});",
-                    self.expr(dst),
-                    self.expr(src),
-                    self.expr(len)
+                    self.reduced(dst),
+                    self.reduced(src),
+                    self.reduced(len)
                 ));
             }
             Stmt::MemoryFill { dst, val, len } => {
                 self.use_unit("memory/fill");
                 w.line(format!(
                     "$self->{{memory}}->fill({}, {}, {});",
-                    self.expr(dst),
-                    self.expr(val),
-                    self.expr(len)
+                    self.reduced(dst),
+                    self.reduced(val),
+                    self.reduced(len)
                 ));
             }
             Stmt::MemoryInit { seg, dst, src, len } => {
@@ -1907,6 +1912,9 @@ impl<'a> Gen<'a> {
     /// The store address binds `$__msa`, not `$__ma`.
     /// A non-leaf store value may contain loads.
     /// Those reuse `$__ma` temporarily after the store address was bound.
+    /// The value is reduced once.
+    /// A full-width store writes its masked value as is.
+    /// A narrow store reduces the value to its width, so the value's own mask may go.
     fn store_stmt(&self, w: &mut CodeWriter, op: StoreOp, addr: &Expr, value: &Expr, offset: u64) {
         use StoreOp::*;
         self.mem_ref_used.set(true);
@@ -1941,7 +1949,11 @@ impl<'a> Gen<'a> {
             self.expr(value)
         } else {
             self.mem_store_value_used.set(true);
-            w.line(format!("$__mv = {};", self.expr(value)));
+            let rendered = match op {
+                I32Store | I64Store | F32Store | F64Store => self.expr(value),
+                I64Store32 | I32Store16 | I64Store16 | I32Store8 | I64Store8 => self.reduced(value),
+            };
+            w.line(format!("$__mv = {rendered};"));
             "$__mv".to_string()
         };
         w.line(format!(
@@ -1949,10 +1961,9 @@ impl<'a> Gen<'a> {
             self.rt("trap")
         ));
         let write = match op {
-            I32Store | I64Store32 => {
-                format!("substr($$__mem, {a}, 4, pack('V', {v} & 0xFFFFFFFF));")
-            }
-            I64Store => format!("substr($$__mem, {a}, 8, pack('Q<', {v} & 0xFFFFFFFFFFFFFFFF));"),
+            I32Store => format!("substr($$__mem, {a}, 4, pack('V', {v}));"),
+            I64Store32 => format!("substr($$__mem, {a}, 4, pack('V', {v} & 0xFFFFFFFF));"),
+            I64Store => format!("substr($$__mem, {a}, 8, pack('Q<', {v}));"),
             I32Store16 | I64Store16 => format!("substr($$__mem, {a}, 2, pack('v', {v} & 0xFFFF));"),
             I32Store8 | I64Store8 => format!("vec($$__mem, {a}, 8) = {v} & 0xFF;"),
             // pack 'd' is a byte copy, so NaN payloads survive.
@@ -1966,7 +1977,22 @@ impl<'a> Gen<'a> {
         w.line(write);
     }
 
+    /// `expr` with its exact stored value, as an observing consumer reads it.
+    /// Examples are a call argument, a comparison operand, a memory address, and a local store.
     fn expr(&self, expr: &Expr) -> String {
+        self.expr_in(expr, MaskContext::Masked)
+    }
+
+    /// `expr` for a consumer that reduces it modulo its width at once.
+    /// Those are the narrow stores, the `copy` and `fill` units, and a kept shift-count reduction.
+    fn reduced(&self, expr: &Expr) -> String {
+        self.expr_in(expr, MaskContext::Reducing)
+    }
+
+    /// `ctx` is the consumer's view of the value.
+    /// A site's own result mask is skipped where the shared analysis allows it.
+    /// The analysis runs on [`IntModel::Perl`], which keeps every exposed value an exact integer.
+    fn expr_in(&self, expr: &Expr, ctx: MaskContext) -> String {
         match expr {
             Expr::I32Const(v) => v.to_string(),
             Expr::I64Const(v) => v.to_string(),
@@ -1995,9 +2021,12 @@ impl<'a> Gen<'a> {
             Expr::Un(UnOp::I32Eqz | UnOp::I64Eqz, a) if is_boolean(a) => {
                 format!("({} ? 0 : 1)", self.cond(a))
             }
-            Expr::Un(op, a) => self.un(*op, &self.expr(a)),
+            Expr::Un(op, a) => {
+                let ra = self.expr_in(a, un_operand_context(*op));
+                self.un(*op, &ra, elision().elides_mask(expr, ctx))
+            }
             Expr::Bin(op, a, b) if float_inline_op(*op).is_some() => self.float_fast(*op, a, b),
-            Expr::Bin(op, a, b) => self.bin(*op, &self.expr(a), &self.expr(b)),
+            Expr::Bin(op, a, b) => self.bin_expr(expr, *op, a, b, ctx),
             Expr::Load { op, addr, offset } => self.load_expr(*op, addr, *offset),
             Expr::Select { cond, then, els } => {
                 format!(
@@ -2014,6 +2043,79 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// The integer binary operation `expr` (`op` of `a` and `b`) consumed in `ctx`.
+    fn bin_expr(&self, expr: &Expr, op: BinOp, a: &Expr, b: &Expr, ctx: MaskContext) -> String {
+        if matches!(op, BinOp::I32And | BinOp::I64And) {
+            if let Some((e, c)) = fold_and_chain(a, b) {
+                return format!("({} & {c})", self.reduced(e));
+            }
+        }
+        if let Some((ra, rb)) = self.eq_rewrite_operands(op, a, b) {
+            return self.bin(op, &ra, &rb, false);
+        }
+        let el = elision();
+        let elide = el.elides_mask(expr, ctx);
+        let ra = self.expr_in(a, el.operand_context(op, 0, b, ctx));
+        let rb = match shift_width(op) {
+            Some(bits) => match self.shift_count(b, bits) {
+                Some(rb) => rb,
+                None => return unshifted(op, ra, elide),
+            },
+            None => self.expr_in(b, el.operand_context(op, 1, a, ctx)),
+        };
+        self.bin(op, &ra, &rb, elide)
+    }
+
+    /// A shift count, reduced modulo the width as wasm requires ([`ShiftCountMode`]).
+    /// - A constant folds at conversion time.
+    /// - A provably in-range count is emitted as its masked rendering alone.
+    /// - Anything else is emitted under `& (bits - 1)`.
+    /// - `None` is a constant that reduces to 0, so the site is the shifted operand.
+    fn shift_count(&self, b: &Expr, bits: u32) -> Option<String> {
+        Some(match elision().shift_count_mode(b, bits) {
+            ShiftCountMode::Identity => return None,
+            ShiftCountMode::Constant(c) => c.to_string(),
+            ShiftCountMode::InRange => self.expr(b),
+            ShiftCountMode::Masked => format!("({} & {})", self.reduced(b), bits - 1),
+        })
+    }
+
+    /// `e != 0`: the test for a value that is not already a Perl boolean.
+    /// A mask site where exactly one raw value masks to 0 compares unmasked against that value.
+    /// See [`Elision::eq_const_rewrite`].
+    fn nonzero_test(&self, e: &Expr) -> String {
+        match elision().eq_const_rewrite(e, 0) {
+            Some((x, ctx, t)) => format!("({}) != {t}", self.expr_in(x, ctx)),
+            None => format!("({}) != 0", self.expr(e)),
+        }
+    }
+
+    /// The negation of [`Gen::nonzero_test`].
+    fn zero_test(&self, e: &Expr) -> String {
+        match elision().eq_const_rewrite(e, 0) {
+            Some((x, ctx, t)) => format!("({}) == {t}", self.expr_in(x, ctx)),
+            None => format!("({}) == 0", self.expr(e)),
+        }
+    }
+
+    /// The rendered operands of an integer equality whose one side is a constant.
+    /// They exist when the shared analysis shows exactly one raw value of the other side.
+    /// That value is the only one that masks to the constant.
+    /// `None` renders both sides exact.
+    fn eq_rewrite_operands(&self, op: BinOp, a: &Expr, b: &Expr) -> Option<(String, String)> {
+        use BinOp::*;
+        if !matches!(op, I32Eq | I32Ne | I64Eq | I64Ne) {
+            return None;
+        }
+        let (e, c) = match (a, b) {
+            (Expr::I32Const(c), e) | (e, Expr::I32Const(c)) => (e, u64::from(*c)),
+            (Expr::I64Const(c), e) | (e, Expr::I64Const(c)) => (e, *c),
+            _ => return None,
+        };
+        let (x, ctx, t) = elision().eq_const_rewrite(e, c)?;
+        Some((self.expr_in(x, ctx), t.to_string()))
+    }
+
     /// `expr` in a condition context, as a Perl boolean.
     ///
     /// A wasm comparison yields the i32 0 or 1.
@@ -2028,10 +2130,15 @@ impl<'a> Gen<'a> {
             // `eqz` in boolean context is the negation of its operand's own test.
             Expr::Un(UnOp::I32Eqz | UnOp::I64Eqz, a) => self.not_cond(a),
             Expr::Bin(op, a, b) => match signed_view_rel_op(*op) {
-                Some(rel) => self.rel(rel, &self.expr(a), &self.expr(b)),
-                None => format!("({}) != 0", self.expr(e)),
+                Some(rel) => {
+                    let (ra, rb) = self
+                        .eq_rewrite_operands(*op, a, b)
+                        .unwrap_or_else(|| (self.expr(a), self.expr(b)));
+                    self.rel(rel, &ra, &rb)
+                }
+                None => self.nonzero_test(e),
             },
-            _ => format!("({}) != 0", self.expr(e)),
+            _ => self.nonzero_test(e),
         }
     }
 
@@ -2046,7 +2153,7 @@ impl<'a> Gen<'a> {
             Expr::Bin(op, ..) if signed_view_rel_op(*op).is_some() => {
                 format!("!({})", self.cond(e))
             }
-            _ => format!("({}) == 0", self.expr(e)),
+            _ => self.zero_test(e),
         }
     }
 
@@ -2061,7 +2168,8 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn un(&self, op: UnOp, a: &str) -> String {
+    /// `elide_mask` skips the result mask of `wrap`.
+    fn un(&self, op: UnOp, a: &str, elide_mask: bool) -> String {
         use UnOp::*;
         match op {
             I32Eqz | I64Eqz => format!("(({a}) == 0 ? 1 : 0)"),
@@ -2080,6 +2188,7 @@ impl<'a> Gen<'a> {
             F32Nearest | F64Nearest => format!("{}({a})", self.rt("fnearest")),
             F32Sqrt => format!("{}({}({a}))", self.rt("f32"), self.rt("fsqrt")),
             F64Sqrt => format!("{}({a})", self.rt("fsqrt")),
+            I32WrapI64 if elide_mask => a.to_string(),
             I32WrapI64 => format!("(({a}) & 0xFFFFFFFF)"),
             I32TruncF32S | I32TruncF64S => format!("{}({a})", self.rt("i32_trunc_s")),
             I32TruncF32U | I32TruncF64U => format!("{}({a})", self.rt("i32_trunc_u")),
@@ -2113,8 +2222,12 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn bin(&self, op: BinOp, a: &str, b: &str) -> String {
+    /// `b` of a shift is its count, already reduced by [`Gen::shift_count`].
+    /// `elide_mask` skips the result mask of `add`, `sub`, and `shl`; see [`Gen::expr_in`].
+    fn bin(&self, op: BinOp, a: &str, b: &str, elide_mask: bool) -> String {
         use BinOp::*;
+        let mask32 = |e: String| mask_unless(elide_mask, e, "0xFFFFFFFF");
+        let mask64 = |e: String| mask_unless(elide_mask, e, "0xFFFFFFFFFFFFFFFF");
         // A comparison is a Perl boolean.
         // Outside condition position it needs the conditional back to the i32 0 or 1 wasm expects.
         // See `cond`.
@@ -2125,8 +2238,8 @@ impl<'a> Gen<'a> {
             // i32 sums stay well inside the NV-exact range.
             // So plain arithmetic plus a mask is exact.
             // Products are not, hence the helper.
-            I32Add => format!("((({a}) + ({b})) & 0xFFFFFFFF)"),
-            I32Sub => format!("((({a}) - ({b})) & 0xFFFFFFFF)"),
+            I32Add => mask32(format!("({a}) + ({b})")),
+            I32Sub => mask32(format!("({a}) - ({b})")),
             I32Mul => format!("{}({a}, {b})", self.rt("i32_mul")),
             I64Add => format!("{}({a}, {b})", self.rt("i64_add")),
             I64Sub => format!("{}({a}, {b})", self.rt("i64_sub")),
@@ -2142,12 +2255,12 @@ impl<'a> Gen<'a> {
             I32And | I64And => format!("(({a}) & ({b}))"),
             I32Or | I64Or => format!("(({a}) | ({b}))"),
             I32Xor | I64Xor => format!("(({a}) ^ ({b}))"),
-            I32Shl => format!("((({a}) << (({b}) & 31)) & 0xFFFFFFFF)"),
-            I32ShrU => format!("(({a}) >> (({b}) & 31))"),
+            I32Shl => mask32(format!("({a}) << {b}")),
+            I32ShrU => format!("(({a}) >> {b})"),
             I32ShrS => format!("{}({a}, {b})", self.rt("i32_shr_s")),
             // UV << wraps modulo 2^64 (measured), so the mask is enough.
-            I64Shl => format!("((({a}) << (({b}) & 63)) & 0xFFFFFFFFFFFFFFFF)"),
-            I64ShrU => format!("(({a}) >> (({b}) & 63))"),
+            I64Shl => mask64(format!("({a}) << {b}")),
+            I64ShrU => format!("(({a}) >> {b})"),
             I64ShrS => format!("{}({a}, {b})", self.rt("i64_shr_s")),
             I32Rotl => format!("{}({a}, {b})", self.rt("i32_rotl")),
             I32Rotr => format!("{}({a}, {b})", self.rt("i32_rotr")),
@@ -2237,6 +2350,34 @@ fn float_inline_op(op: BinOp) -> Option<(&'static str, &'static str, bool)> {
         F64Sub => Some(("-", "fsub", false)),
         F64Mul => Some(("*", "fmul", false)),
         _ => None,
+    }
+}
+
+/// The bound guard of the shared mask analysis, the same as Ruby's and Python's.
+/// An exposed value stays inside it, so a sum of two stays inside Perl's exact `[-2^63, 2^63)`.
+const ELISION_LIMIT: i128 = 1 << 62;
+
+/// The shared mask analysis on Perl's integers, with no variables tracked.
+fn elision() -> Elision {
+    Elision::none_in(IntModel::Perl, ELISION_LIMIT)
+}
+
+/// The shift `op` of the rendered operand `a` by a count that reduces to 0.
+/// See [`ShiftCountMode::Identity`].
+fn unshifted(op: BinOp, a: String, elide_mask: bool) -> String {
+    match op {
+        BinOp::I32Shl if !elide_mask => format!("(({a}) & 0xFFFFFFFF)"),
+        BinOp::I64Shl if !elide_mask => format!("(({a}) & 0xFFFFFFFFFFFFFFFF)"),
+        _ => a,
+    }
+}
+
+/// `e` under `& mask`, or in parentheses alone when the mask is skipped.
+fn mask_unless(elide: bool, e: String, mask: &str) -> String {
+    if elide {
+        format!("({e})")
+    } else {
+        format!("(({e}) & {mask})")
     }
 }
 
@@ -2574,6 +2715,168 @@ mod memory_shape {
         assert!(
             source.contains("unpack('V', substr($$__mem, $l0, 4))"),
             "inline i32 read inside:\n{source}"
+        );
+    }
+
+    #[test]
+    fn i32_store_value_is_reduced_once() {
+        let source = generate(
+            r#"(module
+              (memory 1)
+              (func (export "f") (param i32)
+                (i32.store (local.get 0) (i32.add (local.get 0) (i32.const 1)))))"#,
+        );
+        assert!(
+            source.contains("$__mv = ((($l0) + (1)) & 0xFFFFFFFF);"),
+            "masked value:\n{source}"
+        );
+        assert!(
+            source.contains("pack('V', $__mv)"),
+            "write with no second reduction:\n{source}"
+        );
+    }
+
+    #[test]
+    fn narrow_store_value_drops_its_own_mask() {
+        let source = generate(
+            r#"(module
+              (memory 1)
+              (func (export "f") (param i32)
+                (i32.store8 (local.get 0) (i32.add (local.get 0) (i32.const 1)))))"#,
+        );
+        assert!(
+            source.contains("$__mv = (($l0) + (1));"),
+            "unmasked value:\n{source}"
+        );
+        assert!(
+            source.contains("vec($$__mem, $l0, 8) = $__mv & 0xFF;"),
+            "the write reduces:\n{source}"
+        );
+    }
+
+    #[test]
+    fn copy_and_fill_operands_are_unmasked() {
+        let source = generate(
+            r#"(module
+              (memory 1)
+              (func (export "f") (param i32 i32)
+                (memory.copy (i32.add (local.get 0) (i32.const 4)) (local.get 1) (i32.const 8))
+                (memory.fill (i32.sub (local.get 0) (i32.const 4)) (local.get 1) (i32.const 8))))"#,
+        );
+        assert!(
+            source.contains("$self->{memory}->copy((($l0) + (4)), $l1, 8);"),
+            "copy call:\n{source}"
+        );
+        assert!(
+            source.contains("$self->{memory}->fill((($l0) - (4)), $l1, 8);"),
+            "fill call:\n{source}"
+        );
+    }
+}
+
+/// Codegen-shape test for shift counts and result masks.
+/// Both go through the shared mask analysis on `IntModel::Perl`.
+#[cfg(test)]
+mod mask_shape {
+    use super::*;
+
+    fn generate(body: &str) -> String {
+        let wat = format!("(module (func (export \"f\") (param i32 i32 i64) (result i32) {body}))");
+        let bytes = wat::parse_str(wat).expect("valid wat");
+        let module = dewasm_core::build_module(&bytes).expect("buildable module");
+        let (source, _) = generate_package_with_units(
+            &module,
+            "Shape",
+            &RuntimeLinkage::Alias("Rt".to_string()),
+            false,
+        )
+        .expect("generates");
+        source
+    }
+
+    #[test]
+    fn constant_count_folds() {
+        let source = generate("(i32.shl (local.get 0) (i32.const 35))");
+        assert!(
+            source.contains("return ((($l0) << 3) & 0xFFFFFFFF);"),
+            "folded count:\n{source}"
+        );
+    }
+
+    #[test]
+    fn count_that_folds_to_zero_removes_the_shift() {
+        let source = generate("(i32.shr_s (local.get 0) (i32.const 32))");
+        assert!(source.contains("return $l0;"), "no shift:\n{source}");
+        assert!(!source.contains("i32_shr_s"), "no helper:\n{source}");
+    }
+
+    #[test]
+    fn in_range_count_keeps_no_reduction() {
+        let source = generate("(i32.shr_u (local.get 0) (i32.and (local.get 1) (i32.const 31)))");
+        assert!(
+            source.contains("return (($l0) >> (($l1) & (31)));"),
+            "single reduction:\n{source}"
+        );
+    }
+
+    #[test]
+    fn other_count_is_reduced_at_the_site() {
+        let source = generate("(i32.shr_s (local.get 0) (i32.sub (local.get 1) (i32.const 1)))");
+        assert!(
+            source.contains("Rt::i32_shr_s($l0, ((($l1) - (1)) & 31))"),
+            "reduced unmasked count:\n{source}"
+        );
+    }
+
+    #[test]
+    fn an_add_operand_drops_its_mask() {
+        let source = generate("(i32.add (i32.sub (local.get 0) (i32.const 48)) (local.get 1))");
+        assert!(
+            source.contains("return ((((($l0) - (48))) + ($l1)) & 0xFFFFFFFF);"),
+            "inner site unmasked:\n{source}"
+        );
+    }
+
+    #[test]
+    fn a_bitwise_operand_under_an_add_keeps_its_mask() {
+        let source = generate(
+            "(i32.add (i32.or (i32.sub (local.get 0) (local.get 1)) (local.get 1)) (i32.const 5))",
+        );
+        assert!(
+            source.contains("((($l0) - ($l1)) & 0xFFFFFFFF)"),
+            "masked difference:\n{source}"
+        );
+    }
+
+    #[test]
+    fn a_shift_of_a_difference_under_an_add_keeps_its_mask() {
+        let source = generate(
+            "(i32.add (i32.shl (i32.sub (local.get 0) (local.get 1)) (i32.const 2)) (local.get 1))",
+        );
+        assert!(
+            source.contains("(((($l0) - ($l1))) << 2) & 0xFFFFFFFF)"),
+            "masked shift of the unmasked difference:\n{source}"
+        );
+    }
+
+    #[test]
+    fn an_i64_shift_has_no_mask() {
+        let source = generate("(i32.wrap_i64 (i64.shl (local.get 2) (i64.const 3)))");
+        assert!(
+            source.contains("return (((($l2) << 3)) & 0xFFFFFFFF);"),
+            "only the wrap masks:\n{source}"
+        );
+    }
+
+    #[test]
+    fn a_zero_test_compares_against_the_single_raw_candidate() {
+        let source = generate(
+            "(if (result i32) (i32.sub (local.get 0) (i32.const 1)) \
+             (then (i32.const 7)) (else (i32.const 9)))",
+        );
+        assert!(
+            source.contains("if (($l0) != 1) {"),
+            "rewritten test:\n{source}"
         );
     }
 }

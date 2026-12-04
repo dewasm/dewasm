@@ -6,10 +6,10 @@ Every memory load/store unit reduces its incoming address modulo 2^32 itself.
 A full-width store reduces its value.
 The emitters render both operand positions in modular context.
 Bash inlines its memory operations (decision 52), and Go and Java compile the operands natively.
-Perl still masks at every site.
 Each can adopt the same contract with its own measurement.
 The `copy` and `fill` units took the same contract on 2026-12-02 (issue #247).
 Spinel runs the Ruby units (decision 106), so the contract holds there too.
+Perl took the `copy` and `fill` contract on 2026-12-04 (issue #248); see the consequences.
 
 ## Context
 
@@ -144,7 +144,26 @@ Times are user CPU medians of 3 alternating runs.
 - Carry-over: the stage 2 dataflow is issue #220, decision 73 on its branch.
   It currently removes qualification from a variable read at a store's value or address position.
   Under this contract those reads are modular, so adopting it there lets more variables qualify.
-  Perl keeps call-site masks until it adopts the same contract with its own measurement.
+- Perl (issue #248): the `copy` and `fill` units reduce `dst`, `src`, and `len`.
+  Perl inlines its loads and stores (decision 91), so no unit takes their operands.
+  An inline store reduces its value once.
+  A full-width store writes the masked value with no `& mask` of its own.
+  A narrow store keeps its reduction, so the value's own result mask goes.
+  The load and store address keeps its mask: `memory_trap.wast` checks the wrapped address.
+  The table is for this step, which unmasked only the outermost site of an operand.
+  [Decision 114](114-perl-mask-elision-integer-model.md) then extended it to nested sites.
+  On the converted `sqlite3-shell` (standalone Perl):
+
+  | Measure | Before | After |
+  | --- | --- | --- |
+  | `& 0xFFFFFFFF` in the file | 52,988 | 32,883 |
+  | `& 0xFFFFFFFFFFFFFFFF` in the file | 4,255 | 495 |
+  | `& 0xFFFFFFFF` inside `copy` calls (417 calls) | 273 | 62 |
+  | `& 0xFFFFFFFF` inside `fill` calls (236 calls) | 94 | 10 |
+  | Source bytes | 21,275,661 | 20,901,613 |
+
+  The numbers include the shift-count change of decision 74.
+  The masks left in `copy` and `fill` calls sit on operands of an outer `add` or `sub`.
 - Carry-over: `copy` could also take a site's additions, as the `o` and `a` units do (issue #247).
   It takes two addresses, so a name must say which one is split, and decision 79 has no rule for that.
   That step waits for its own measurement.
