@@ -20,7 +20,8 @@ So a negative operand comes out near 2^64:
 ((-1 | 0) + 5) & 0xFFFFFFFF   # 4294967295, not 4
 ```
 
-The analysis would expose `x - y` unmasked inside `((x - y) | z) + 5`, and the kept mask cannot repair the float.
+The analysis would expose `x - y` unmasked inside `((x - y) | z) + 5`.
+The kept mask of the sum cannot repair the float.
 Perl also emits i32 `mul`, the i64 `add`/`sub`/`mul`, and `shr_s` through runtime helpers.
 Each helper masks its own result, so the analysis has no mask there to skip.
 
@@ -74,12 +75,12 @@ A full-width store writes its masked value.
   | SQLite workload, 10,000 rows (s user, median of 7) | 8.01 | 8.06 |
   | `wat/i32_alu`, 2,000,000 iterations (s user, median of 5) | 1.39 | 1.35 |
 
-  Perl 5.44 on an Apple M1 Pro, the two artifacts run alternately.
+  Perl 5.44 on an Apple M1 Pro, the two artifacts run in turn.
   The SQLite runs spread over 1.5 s, so that row shows no change.
   Most i64 masks go because Perl's `<<` already wraps modulo 2^64: the mask is the identity there.
 - The specification harness (decision 3) passes for Perl, the full list included.
   A manual differential test compared 21,600 random expression results with `wasmtime`, all equal.
   The expressions mix i32 and i64 arithmetic, bitwise operators, shifts, stores, and `memory.fill`.
-- The Ruby, Python, Emacs Lisp, and Vim9 output of `sqlite3-shell` is unchanged, byte for byte.
+- The Ruby, Python, Emacs Lisp, and Vim9 output of `sqlite3-shell` is unchanged.
 - `mod perl_model` in `masking.rs` and `mod mask_shape` in the Perl backend check the rules above.
 - Negative: a change to the shared analysis must now hold under both models.
