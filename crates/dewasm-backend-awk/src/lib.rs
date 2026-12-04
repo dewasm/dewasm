@@ -100,19 +100,20 @@ fn prefixed(source: &str, name: &str) -> String {
     out
 }
 
-/// The most cells a function's parameters and locals take on mawk's evaluation stack.
+/// The most names a call may hold: the arguments it passes and the names its function declares.
 ///
+/// The One True Awk stops a call over 50 of them.
 /// mawk pushes a call's locals on a stack of 1024 cells before it checks for room.
 /// It keeps 271 cells free for that, so a function of a few thousand locals writes past it.
-/// Each scalar takes one cell, and so does an array.
-const FRAME_CELLS: usize = 200;
+const CALL_NAMES: usize = 50;
 
-/// Move the least used of `vars` beyond the frame's room into the local array `sv`.
+/// Move the least used of `vars` beyond the call's room into the local array `sv`.
+/// A call passes every parameter, so each one counts twice.
 fn spill(body: String, params: usize, vars: Vec<String>) -> (String, Vec<String>) {
-    if params + vars.len() <= FRAME_CELLS {
+    if 2 * params + vars.len() <= CALL_NAMES {
         return (body, vars);
     }
-    let room = FRAME_CELLS.saturating_sub(params + 1).min(vars.len());
+    let room = CALL_NAMES.saturating_sub(2 * params + 1).min(vars.len());
     let names = name_spans(&body);
     let mut uses: HashMap<&str, usize> = vars.iter().map(|v| (v.as_str(), 0)).collect();
     for &(start, end) in &names {
@@ -3359,7 +3360,9 @@ fn stmt_emits(stmt: &Stmt) -> bool {
 }
 
 /// The items of one call that fills a data or element array.
-const DATA_CHUNK: usize = 4096;
+/// The most items of one string literal of data: 512 words of 10 digits and a comma.
+/// mawk reads no string literal of 8192 bytes or more.
+const DATA_CHUNK: usize = 512;
 
 fn byte_list(data: &[u8]) -> String {
     data.iter().map(u8::to_string).collect::<Vec<_>>().join(",")
