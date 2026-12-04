@@ -42,6 +42,7 @@ The driver takes its input from the arguments.
 | `codon` | `codon build` |
 | `elisp` | `emacs --batch` |
 | `vim9` | `vim -es` |
+| `awk` | `mawk -f`, or `$DEWASM_AWK` |
 
 `run.sh` builds dewasm with `cargo run --release`; set `DEWASM` to the path of a binary to skip it.
 

@@ -130,7 +130,7 @@ A name that only starts a table cell is listed too, since the check reads it as 
 
 | Names |
 | --- |
-| `dewasm`, `Fedora`, `Fujinami`, `Hiroya`, `id`, `macOS`, `mruby`, `silicon`, `spaCy`, `textlint`, `wasm` |
+| `awk`, `dewasm`, `Fedora`, `Fujinami`, `gawk`, `Hiroya`, `id`, `macOS`, `mawk`, `mruby`, `nawk`, `silicon`, `spaCy`, `textlint`, `wasm` |
 
 ## Excluded words
 

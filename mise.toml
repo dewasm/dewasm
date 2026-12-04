@@ -6,6 +6,9 @@ ruby.compile = true
 [tool_alias]
 binaryen = "aqua:WebAssembly/binaryen"
 emacs = "conda:emacs"
+gawk = "http:gawk"
+mawk = "http:mawk"
+onetrue-awk = "http:onetrue-awk"
 spinel = "http:spinel"
 vim = "conda:vim"
 wasi-sdk = "github:WebAssembly/wasi-sdk"
@@ -49,6 +52,51 @@ printf '%s\n\n' "$(printf '%s' "$MISE_TOOL_VERSION" | cut -c1-9)" > .spinel-dist
 make deps
 make
 rm -rf test benchmark
+"""
+
+# gawk is built from its source release.
+# A prebuilt package also puts `awk` on `PATH`, where it would hide the host's own.
+# Its `configure` takes the host's awk by path: a `mise` shim of another awk can fail there.
+# The archive is unpacked without its file times, so `make` is kept from running Autotools.
+[tools.gawk]
+version = "5.4.2"
+url = "https://ftp.gnu.org/gnu/gawk/gawk-{{version}}.tar.gz"
+strip_components = 1
+bin_path = "bin"
+postinstall = """
+cd "$MISE_TOOL_INSTALL_PATH"
+./configure --quiet --disable-nls AWK=/usr/bin/awk
+make ACLOCAL=true AUTOCONF=true AUTOMAKE=true AUTOHEADER=true MAKEINFO=true
+mkdir -p bin
+cp gawk bin/gawk
+"""
+
+# mawk has no prebuilt release; this is the source archive of one dated snapshot.
+[tools.mawk]
+version = "20260302"
+url = "https://github.com/ThomasDickey/mawk-snapshots/archive/refs/tags/t{{version}}.tar.gz"
+strip_components = 1
+bin_path = "bin"
+postinstall = """
+cd "$MISE_TOOL_INSTALL_PATH"
+./configure --quiet
+make
+mkdir -p bin
+cp mawk bin/mawk
+"""
+
+# The One True Awk, the awk of its authors, has no prebuilt release either.
+# Its build runs `bison`; the binary is installed as `nawk`, its usual name beside other awks.
+[tools.onetrue-awk]
+version = "20261106"
+url = "https://github.com/onetrueawk/awk/archive/refs/tags/{{version}}.tar.gz"
+strip_components = 1
+bin_path = "bin"
+postinstall = """
+cd "$MISE_TOOL_INSTALL_PATH"
+make
+mkdir -p bin
+cp a.out bin/nawk
 """
 
 [env]

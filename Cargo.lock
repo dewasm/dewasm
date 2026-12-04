@@ -454,6 +454,7 @@ dependencies = [
  "anyhow",
  "clap",
  "dewasm-backend",
+ "dewasm-backend-awk",
  "dewasm-backend-bash",
  "dewasm-backend-codon",
  "dewasm-backend-elisp",
@@ -475,6 +476,19 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-core",
+]
+
+[[package]]
+name = "dewasm-backend-awk"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "dewasm-backend",
+ "dewasm-core",
+ "dewasm-test-helper",
+ "regex",
+ "wast 263.0.0",
+ "wat",
 ]
 
 [[package]]
@@ -2280,6 +2294,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "dewasm-backend",
+ "dewasm-backend-awk",
  "dewasm-backend-bash",
  "dewasm-backend-codon",
  "dewasm-backend-elisp",

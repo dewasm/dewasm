@@ -142,6 +142,7 @@ An entry is numbered: `<N>-<slug>.md`, cited as "decision N".
 | 113 | [Remove the NES Example and Its Frame Test](113-remove-nes-example.md) | Accepted |
 | 114 | [Perl Mask Elision Through a Perl Integer Model](114-perl-mask-elision-integer-model.md) | Accepted |
 | 115 | [Map a Trap's Frames to Source Lines in the Standalone Main](115-trap-trace-source-lines.md) | Accepted |
+| 116 | [awk Backend Lowering](116-awk-backend-lowering.md) | Accepted |
 
 ## Adding a new decision
 

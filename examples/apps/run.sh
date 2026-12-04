@@ -10,6 +10,7 @@
 # The converted program and its build go to `out/<language>-<app>/`.
 # `DEWASM` names a dewasm binary; without it, `cargo run --release` builds one.
 # `DEWASM_BASH` names a Bash 5 for the `bash` language, as in the tests.
+# `DEWASM_AWK` names the awk for the `awk` language, `mawk` without it.
 
 set -euo pipefail
 
@@ -21,7 +22,7 @@ usage() {
   cat >&2 <<'EOF'
 usage: examples/apps/run.sh <language> <app> [args...]
 
-Languages: ruby, python, perl, bash, go, java, codon, elisp, vim9
+Languages: ruby, python, perl, bash, go, java, codon, elisp, vim9, awk
 Command apps, whose arguments go to the program:
   cowsay, minigzip, mruby, qjs, rg, ruby, sqlite3, toywasm, wasm3
 Library apps, whose arguments go to the driver:
@@ -58,6 +59,7 @@ case $lang in
   codon) ext=codon ;;
   elisp) ext=el ;;
   vim9) ext=vim ;;
+  awk) ext='awk' ;;
   *) usage ;;
 esac
 
@@ -107,8 +109,9 @@ else
     echo "run.sh: $app has no $lang driver in $here/drivers" >&2
     exit 2
   }
-  # The drivers name the module as the tests convert it: snake case in Bash, Pascal case elsewhere.
-  if [ "$lang" = bash ]; then
+  # The drivers name the module as the tests convert it.
+  # That is snake case in Bash and awk, and Pascal case elsewhere.
+  if [ "$lang" = bash ] || [ "$lang" = awk ]; then
     name=$wasm
   else
     name=$(printf '%s' "${wasm:0:1}" | tr '[:lower:]' '[:upper:]')${wasm:1}
@@ -147,4 +150,5 @@ case $lang in
     ;;
   elisp) exec emacs --batch -Q -l "$program" -- "$@" ;;
   vim9) exec vim -N -u NONE -i NONE -n -X -es -S "$program" -- "$@" ;;
+  awk) exec "${DEWASM_AWK:-mawk}" -f "$program" -- "$@" ;;
 esac

@@ -1901,6 +1901,30 @@ conda_deps = [
     "fribidi-1.0.18-hd115831_0@981feda30d3822e8472ce1f0b2a75abb",
 ]
 
+[[tools.gawk]]
+version = "5.4.2"
+backend = "http:gawk"
+specifiers = ["5.4.2"]
+
+[tools.gawk.options]
+strip_components = "1"
+
+[tools.gawk."platforms.linux-arm64"]
+checksum = "sha256:79c46f5de14401663c63c8df4fc45c3bda76f6329d73b213523a7c71f32f7243"
+url = "https://ftp.gnu.org/gnu/gawk/gawk-5.4.2.tar.gz"
+
+[tools.gawk."platforms.linux-x64"]
+checksum = "sha256:79c46f5de14401663c63c8df4fc45c3bda76f6329d73b213523a7c71f32f7243"
+url = "https://ftp.gnu.org/gnu/gawk/gawk-5.4.2.tar.gz"
+
+[tools.gawk."platforms.macos-arm64"]
+checksum = "blake3:3ceb0d840de0500bb8a411db3c0ae6aa219381a0b31aafaee9a968af541249e2"
+url = "https://ftp.gnu.org/gnu/gawk/gawk-5.4.2.tar.gz"
+
+[tools.gawk."platforms.macos-x64"]
+checksum = "sha256:79c46f5de14401663c63c8df4fc45c3bda76f6329d73b213523a7c71f32f7243"
+url = "https://ftp.gnu.org/gnu/gawk/gawk-5.4.2.tar.gz"
+
 [[tools.go]]
 version = "1.27.4"
 backend = "core:go"
@@ -1942,6 +1966,54 @@ url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0
 [tools.java."platforms.macos-x64"]
 checksum = "sha256:b4b96fb7b9babd1b4faab1238e1835d0d7dd77b0690d220643c749a9ac00db36"
 url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_mac_hotspot_25.0.5.1_2.tar.gz"
+
+[[tools.mawk]]
+version = "20260302"
+backend = "http:mawk"
+specifiers = ["20260302"]
+
+[tools.mawk.options]
+strip_components = "1"
+
+[tools.mawk."platforms.linux-arm64"]
+checksum = "sha256:68740bcb801350b0d8be79fe794baa1186e3d1c718511a17d6690b8d0995bbc6"
+url = "https://github.com/ThomasDickey/mawk-snapshots/archive/refs/tags/t20260302.tar.gz"
+
+[tools.mawk."platforms.linux-x64"]
+checksum = "sha256:68740bcb801350b0d8be79fe794baa1186e3d1c718511a17d6690b8d0995bbc6"
+url = "https://github.com/ThomasDickey/mawk-snapshots/archive/refs/tags/t20260302.tar.gz"
+
+[tools.mawk."platforms.macos-arm64"]
+checksum = "blake3:24092ab7dcf3843cf63283bec9936cb3bdb129e9ba06b8881908d6c2e31cd73c"
+url = "https://github.com/ThomasDickey/mawk-snapshots/archive/refs/tags/t20260302.tar.gz"
+
+[tools.mawk."platforms.macos-x64"]
+checksum = "sha256:68740bcb801350b0d8be79fe794baa1186e3d1c718511a17d6690b8d0995bbc6"
+url = "https://github.com/ThomasDickey/mawk-snapshots/archive/refs/tags/t20260302.tar.gz"
+
+[[tools.onetrue-awk]]
+version = "20261106"
+backend = "http:onetrue-awk"
+specifiers = ["20261106"]
+
+[tools.onetrue-awk.options]
+strip_components = "1"
+
+[tools.onetrue-awk."platforms.linux-arm64"]
+checksum = "sha256:1b354fe6fa0089a959ef912085e7a064236d15a7d3c9e6ce86456c3b87d3f464"
+url = "https://github.com/onetrueawk/awk/archive/refs/tags/20261106.tar.gz"
+
+[tools.onetrue-awk."platforms.linux-x64"]
+checksum = "sha256:1b354fe6fa0089a959ef912085e7a064236d15a7d3c9e6ce86456c3b87d3f464"
+url = "https://github.com/onetrueawk/awk/archive/refs/tags/20261106.tar.gz"
+
+[tools.onetrue-awk."platforms.macos-arm64"]
+checksum = "blake3:4481c5e373ee8293318c3079295f942b37ab5ee96875c7ec83825d6e143e732a"
+url = "https://github.com/onetrueawk/awk/archive/refs/tags/20261106.tar.gz"
+
+[tools.onetrue-awk."platforms.macos-x64"]
+checksum = "sha256:1b354fe6fa0089a959ef912085e7a064236d15a7d3c9e6ce86456c3b87d3f464"
+url = "https://github.com/onetrueawk/awk/archive/refs/tags/20261106.tar.gz"
 
 [[tools.python]]
 version = "3.15.2"
