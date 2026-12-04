@@ -401,6 +401,15 @@ const MAX_PAGES: u64 = 4096;
 /// Its parser also refuses a chain nested about 10000 levels deep, and a binding is 4 of them.
 const CUT_WEIGHT: usize = 16_000;
 
+/// The open constructs past which a large statement sequence moves to a definition of its own.
+const CUT_NESTING: usize = 16;
+
+/// The statements, nested ones included, that make a sequence large for `CUT_NESTING`.
+const CUT_NESTING_STMTS: usize = 64;
+
+/// The functions one dispatch definition searches.
+const DISPATCH_GROUP: usize = 64;
+
 const FUNCS_PER_LEVEL: usize = 2000;
 
 /// The world slot of the arguments of a runtime helper that writes the world.
@@ -548,6 +557,8 @@ struct Gen<'a> {
     weight: Cell<usize>,
     /// The frame size of the function being emitted.
     frame: Cell<u32>,
+    /// The blocks, loops, and `if`s open in the definition being emitted.
+    nesting: Cell<usize>,
     /// The definitions of the cut-off rests of the function being emitted, in definition order.
     rests: RefCell<Vec<String>>,
 }
@@ -586,6 +597,7 @@ impl<'a> Gen<'a> {
             loop_reads: RefCell::new(None),
             weight: Cell::new(0),
             frame: Cell::new(1),
+            nesting: Cell::new(0),
             rests: RefCell::new(Vec::new()),
         }
     }
@@ -690,26 +702,37 @@ impl<'a> Gen<'a> {
     }
 
     /// The dispatch over the function index `$f`: a binary search down to one call.
+    /// Each run of `DISPATCH_GROUP` functions searches in a definition of its own.
+    /// jq refuses a definition whose code is too long, and one search over every function is.
     fn dispatch(&self, order: &[u32]) -> String {
-        let mut idx: Vec<u32> = order.to_vec();
-        idx.sort();
-        fn tree(g: &Gen, idx: &[u32]) -> String {
+        fn tree(idx: &[u32], leaf: &dyn Fn(usize) -> String, base: usize) -> String {
             match idx {
                 [] => "rt_linkerr(\"no function\")".to_string(),
-                [one] => g.func_name(*one),
+                [_] => leaf(base),
                 _ => {
                     let mid = idx.len() / 2;
                     format!(
                         "if $f < {} then {} else {} end",
                         idx[mid],
-                        tree(g, &idx[..mid]),
-                        tree(g, &idx[mid..])
+                        tree(&idx[..mid], leaf, base),
+                        tree(&idx[mid..], leaf, base + mid)
                     )
                 }
             }
         }
+        let mut idx: Vec<u32> = order.to_vec();
+        idx.sort();
         self.use_unit("rt/linkerr");
-        tree(self, &idx)
+        let mut out = String::new();
+        let groups: Vec<&[u32]> = idx.chunks(DISPATCH_GROUP).collect();
+        for (k, group) in groups.iter().enumerate() {
+            let leaf = |i: usize| self.func_name(group[i]);
+            let _ = writeln!(out, "def d{k}: {};", tree(group, &leaf, 0));
+        }
+        let firsts: Vec<u32> = groups.iter().map(|g| g[0]).collect();
+        let leaf = |k: usize| format!("d{k}");
+        out.push_str(&tree(&firsts, &leaf, 0));
+        out
     }
 
     /// The definition of imported function `idx`.
@@ -910,8 +933,8 @@ impl<'a> Gen<'a> {
                 missing(&imp.module, &imp.name)
             };
             w.piece(&format!(
-                "(if $r == null then {on_missing} \
-                 elif $r.kind != \"func\" or $r.type != {} then {} else $r.ref end) as $imp{i}",
+                "(if $r == null then {on_missing} elif $r.kind != \"func\" \
+                 or ($r.type != null and $r.type != {}) then {} else $r.ref end) as $imp{i}",
                 self.type_key_of(i as u32),
                 incompatible(&imp.module, &imp.name)
             ));
@@ -998,19 +1021,30 @@ impl<'a> Gen<'a> {
             ));
         }
         for (i, elem) in m.elems.iter().enumerate() {
+            let constant = !elem
+                .items
+                .iter()
+                .any(|item| matches!(item, ElemItem::Global(_)));
             let items: Vec<String> = elem
                 .items
                 .iter()
                 .map(|item| match item {
+                    // A literal of constants compiles to one constant, any other to code per item.
+                    ElemItem::Func(f) if constant => format!("[{f}, {}]", self.type_key_of(*f)),
                     ElemItem::Func(f) => format!("[$I, {f}, {}]", self.type_key_of(*f)),
                     ElemItem::Null => "null".to_string(),
                     ElemItem::Global(g) => format!(".[$g{g}]"),
                 })
                 .collect();
-            w.piece(&format!(
-                "length as $E{i} | setpath([$E{i}]; [{}])",
-                items.join(", ")
-            ));
+            let value = if constant {
+                format!(
+                    "[{}] | map(if . == null then null else [$I] + . end)",
+                    items.join(", ")
+                )
+            } else {
+                format!("[{}]", items.join(", "))
+            };
+            w.piece(&format!("length as $E{i} | setpath([$E{i}]; {value})"));
         }
         w.piece(&format!(
             "setpath([$I]; {{\"code\": {}, \"slots\": [{}], \"imp\": [{}]}})",
@@ -1083,6 +1117,8 @@ impl<'a> Gen<'a> {
         };
         self.weight.set(0);
         self.rests.borrow_mut().clear();
+        self.label_escaping.borrow_mut().clear();
+        self.loop_carried.borrow_mut().clear();
         let mut body = Out::default();
         self.emit_seq(&mut body, &func.body, &tail);
         let body = body.close();
@@ -1129,10 +1165,6 @@ impl<'a> Gen<'a> {
         out
     }
 
-    fn var_id(&self, v: Var) -> usize {
-        self.vars.borrow()[&v]
-    }
-
     /// The variables assigned in `stmts` that are read outside them.
     /// A read anywhere in an enclosing loop counts: the next iteration may make it.
     fn escaping(&self, stmts: &[Stmt]) -> Vec<Var> {
@@ -1152,29 +1184,48 @@ impl<'a> Gen<'a> {
             .collect()
     }
 
-    /// The variables assigned in a loop body that the body reads: they cross iterations.
+    /// The variables assigned in a loop body that are read anywhere: they cross iterations.
+    /// One read after the loop counts, since an iteration that does not assign it keeps it.
     fn carried(&self, stmts: &[Stmt]) -> Vec<Var> {
         let vars = self.vars.borrow();
         let mut assigned = BTreeSet::new();
         collect_assigned(stmts, &mut assigned);
-        let mut inner = vec![0u32; vars.len()];
-        count_reads(stmts, &vars, &mut inner);
+        let total = self.total_reads.borrow();
         assigned
             .into_iter()
-            .filter(|v| inner[vars[v]] > 0)
+            .filter(|v| total[vars[v]] > 0)
             .collect()
     }
 
+    /// Keep `vars` in `.[2]` across the end of a definition or a group, as an object.
+    /// One object and one pattern take one binding, where a binding per variable would nest.
+    /// The reader takes the keys it needs, so one write can serve several readers.
     fn spill(&self, vars: &[Var]) -> String {
-        vars.iter()
-            .map(|v| format!("setpath([2, {}]; {})", self.var_id(*v), var_name(*v)))
-            .collect::<Vec<_>>()
-            .join(" | ")
+        if vars.is_empty() {
+            return String::new();
+        }
+        format!("setpath([2]; {{{}}})", var_list(vars))
+    }
+
+    /// Spill `vars` at the end of a sequence that `r` describes.
+    /// A branch it left pending has written its own target's variables: they must stay.
+    fn end_spill(&self, w: &mut Out, vars: &[Var], r: &SeqResult) {
+        if r.dead || vars.is_empty() {
+            return;
+        }
+        if r.pending.is_empty() {
+            w.piece(&self.spill(vars));
+        } else {
+            w.piece(&format!(
+                "if .[0] == 0 then {} else . end",
+                self.spill(vars)
+            ));
+        }
     }
 
     fn reload(&self, w: &mut Out, vars: &[Var]) {
-        for v in vars {
-            w.piece(&format!(".[2][{}] as {}", self.var_id(*v), var_name(*v)));
+        if !vars.is_empty() {
+            w.piece(&format!(".[2] as {{{}}}", var_list(vars)));
         }
     }
 
@@ -1199,7 +1250,12 @@ impl<'a> Gen<'a> {
                 w.buf.push_str("if .[0] == 0 then ");
                 w.closers.push(" else . end");
             }
-            if emitted && self.weight.get() > CUT_WEIGHT {
+            // The code that closes each open construct stays in this definition.
+            // So a deep nest moves a large body to a definition of its own as well.
+            let deep = !emitted
+                && self.nesting.get() >= CUT_NESTING
+                && stmt_count(&stmts[i..]) >= CUT_NESTING_STMTS;
+            if deep || (emitted && self.weight.get() > CUT_WEIGHT) {
                 let r = self.cut(w, &stmts[i..], tail);
                 result.dead = r.dead;
                 result.pending.extend(r.pending);
@@ -1227,6 +1283,7 @@ impl<'a> Gen<'a> {
     /// It is defined at the start of the function, so a loop in it continues through `.[0]`.
     fn cut(&self, w: &mut Out, rest: &[Stmt], tail: &Tail) -> SeqResult {
         let weight = self.weight.replace(0);
+        let nesting = self.nesting.replace(0);
         let mut mentioned = BTreeSet::new();
         Stmt::any(rest, &mut |s| {
             let mut written = Vec::new();
@@ -1238,39 +1295,68 @@ impl<'a> Gen<'a> {
                 &mut |v| written.push(v),
             );
             mentioned.extend(written);
+            // A branch out of the rest writes the variables its target reads back.
+            let targets: Vec<&BrTarget> = match s {
+                Stmt::Br(t) | Stmt::BrIf { target: t, .. } => vec![t],
+                Stmt::BrTable {
+                    targets, default, ..
+                } => targets.iter().chain([default]).collect(),
+                _ => Vec::new(),
+            };
+            for t in targets {
+                if let BrTarget::Label { label, .. } = t {
+                    for map in [&self.label_escaping, &self.loop_carried] {
+                        if let Some(vars) = map.borrow().get(label) {
+                            mentioned.extend(vars.iter().copied());
+                        }
+                    }
+                }
+            }
             false
         });
-        let entry: Vec<String> = mentioned.iter().map(|v| var_name(*v)).collect();
-        let exit: Vec<String> = self.escaping(rest).iter().map(|v| var_name(*v)).collect();
+        let entry: Vec<Var> = mentioned.into_iter().collect();
+        let exit = self.escaping(rest);
         let inner_tail = Tail {
             labels: tail.labels.clone(),
             loop_head: None,
             func_end: tail.func_end,
         };
         let mut inner = Out::default();
-        if !entry.is_empty() {
-            inner.piece(&format!(".[2] as [{}]", entry.join(", ")));
-        }
+        self.reload(&mut inner, &entry);
         let r = self.emit_seq(&mut inner, rest, &inner_tail);
-        if !r.dead && !exit.is_empty() {
-            inner.piece(&format!("setpath([2]; [{}])", exit.join(", ")));
-        }
+        self.end_spill(&mut inner, &exit, &r);
         let name = format!("k{}", self.rests.borrow().len());
         let def = format!("def {name}:\n{};\n", inner.close());
         self.rests.borrow_mut().push(def);
         let len = w.buf.len();
         if !entry.is_empty() {
-            w.piece(&format!("setpath([2]; [{}])", entry.join(", ")));
+            w.piece(&self.spill(&entry));
         }
         w.piece(&name);
-        if !r.dead && !exit.is_empty() {
-            w.piece(&format!(".[2] as [{}]", exit.join(", ")));
+        if !r.dead {
+            self.reload(w, &exit);
         }
         self.weight.set(weight + w.buf.len() - len);
+        self.nesting.set(nesting);
         r
     }
 
     fn emit_stmt(&self, w: &mut Out, stmt: &Stmt, tail: &Tail) -> SeqResult {
+        let construct = matches!(
+            stmt,
+            Stmt::Block { .. } | Stmt::Loop { .. } | Stmt::If { .. }
+        );
+        if construct {
+            self.nesting.set(self.nesting.get() + 1);
+        }
+        let r = self.emit_construct_or_simple(w, stmt, tail);
+        if construct {
+            self.nesting.set(self.nesting.get() - 1);
+        }
+        r
+    }
+
+    fn emit_construct_or_simple(&self, w: &mut Out, stmt: &Stmt, tail: &Tail) -> SeqResult {
         match stmt {
             Stmt::Block { label, body } => {
                 self.emit_block(w, label.id, label.referenced, body, tail)
@@ -1315,6 +1401,7 @@ impl<'a> Gen<'a> {
             .insert(label, escaping.clone());
         let mut inner = Out::default();
         let mut r = self.emit_seq(&mut inner, body, &inner_tail);
+        self.label_escaping.borrow_mut().remove(&label);
         let real = self.real_brs.borrow_mut().remove(&label);
         r.pending.remove(&i64::from(label));
         if !real {
@@ -1323,12 +1410,7 @@ impl<'a> Gen<'a> {
             w.closers.extend(inner.closers);
             return r;
         }
-        if !r.dead {
-            let spill = self.spill(&escaping);
-            if !spill.is_empty() {
-                inner.piece(&spill);
-            }
-        }
+        self.end_spill(&mut inner, &escaping, &r);
         w.buf.push('(');
         w.buf.push_str(&inner.close());
         w.buf.push_str(") |\n");
@@ -1372,15 +1454,11 @@ impl<'a> Gen<'a> {
         let mut inner = Out::default();
         self.reload(&mut inner, &carried);
         let mut r = self.emit_seq(&mut inner, body, &inner_tail);
+        self.loop_carried.borrow_mut().remove(&label);
         if outermost {
             *self.loop_reads.borrow_mut() = None;
         }
-        if !r.dead {
-            let spill = self.spill(&escaping);
-            if !spill.is_empty() {
-                inner.piece(&spill);
-            }
-        }
+        self.end_spill(&mut inner, &escaping, &r);
         let real = self.real_brs.borrow_mut().remove(&label);
         r.pending.remove(&i64::from(label));
         let name = format!("L{label}");
@@ -1433,12 +1511,7 @@ impl<'a> Gen<'a> {
         let arm = |stmts: &[Stmt]| -> (String, SeqResult) {
             let mut o = Out::default();
             let r = self.emit_seq(&mut o, stmts, &inner_tail);
-            if !r.dead {
-                let spill = self.spill(&escaping);
-                if !spill.is_empty() {
-                    o.piece(&spill);
-                }
-            }
+            self.end_spill(&mut o, &escaping, &r);
             (o.close(), r)
         };
         let c = self.cond(cond);
@@ -1456,6 +1529,7 @@ impl<'a> Gen<'a> {
                 SeqResult::default(),
             )
         };
+        self.label_escaping.borrow_mut().remove(&label);
         let _ = writeln!(w.buf, "(if {c} then {t} else {e} end) |");
         self.reload(w, &escaping);
         let real = self.real_brs.borrow_mut().remove(&label);
@@ -1478,7 +1552,14 @@ impl<'a> Gen<'a> {
     /// The code of a branch to `target`.
     /// A `nested` branch sits inside an `if`, whose bindings end with it.
     /// So a fall-through there that moves values takes the path of any other branch.
-    fn branch(&self, target: &BrTarget, tail: &Tail, nested: bool) -> (String, SeqResult) {
+    /// A branch whose `spill` is false leaves the spill to its caller, which writes `branch_spills`.
+    fn branch(
+        &self,
+        target: &BrTarget,
+        tail: &Tail,
+        nested: bool,
+        spill: bool,
+    ) -> (String, SeqResult) {
         let mut o = Out::default();
         let mut r = SeqResult {
             dead: true,
@@ -1517,9 +1598,8 @@ impl<'a> Gen<'a> {
                         .get(label)
                         .cloned()
                         .unwrap_or_default();
-                    let spill = self.spill(&carried);
-                    if !spill.is_empty() {
-                        o.piece(&spill);
+                    if spill && !carried.is_empty() {
+                        o.piece(&self.spill(&carried));
                     }
                     if tail.loop_head == Some(*label) {
                         o.piece(&format!("L{label}"));
@@ -1538,9 +1618,8 @@ impl<'a> Gen<'a> {
                         .get(label)
                         .cloned()
                         .unwrap_or_default();
-                    let spill = self.spill(&escaping);
-                    if !spill.is_empty() {
-                        o.piece(&spill);
+                    if spill && !escaping.is_empty() {
+                        o.piece(&self.spill(&escaping));
                     }
                     o.piece(&format!("setpath([0]; {})", label + 1));
                     self.real_brs.borrow_mut().insert(*label);
@@ -1549,6 +1628,30 @@ impl<'a> Gen<'a> {
             }
         }
         (o.buf, r)
+    }
+
+    /// The variables a branch to `target` without value moves writes to `.[2]`.
+    fn branch_spills(&self, target: &BrTarget, tail: &Tail) -> Vec<Var> {
+        match target {
+            BrTarget::Return { .. } => Vec::new(),
+            BrTarget::Label { label, is_loop, .. } => {
+                if *is_loop {
+                    self.loop_carried
+                        .borrow()
+                        .get(label)
+                        .cloned()
+                        .unwrap_or_default()
+                } else if tail.labels.contains(label) {
+                    Vec::new()
+                } else {
+                    self.label_escaping
+                        .borrow()
+                        .get(label)
+                        .cloned()
+                        .unwrap_or_default()
+                }
+            }
+        }
     }
 }
 
@@ -1606,12 +1709,12 @@ impl<'a> Gen<'a> {
                 offset,
             } => self.store(w, *op, addr, value, *offset),
             Stmt::Br(target) => {
-                let (code, r) = self.branch(target, tail, false);
+                let (code, r) = self.branch(target, tail, false, true);
                 w.buf.push_str(&code);
                 return r;
             }
             Stmt::BrIf { cond, target } => {
-                let (code, r) = self.branch(target, tail, true);
+                let (code, r) = self.branch(target, tail, true, true);
                 if !r.dead {
                     // A fall-through either way; only the operand moves and the traps remain.
                     let _ = writeln!(w.buf, "(if {} then {code}. else . end) |", self.cond(cond));
@@ -1636,6 +1739,7 @@ impl<'a> Gen<'a> {
                     },
                     tail,
                     false,
+                    true,
                 );
                 w.buf.push_str(&code);
                 return r;
@@ -1774,7 +1878,6 @@ impl<'a> Gen<'a> {
         tail: &Tail,
     ) -> SeqResult {
         let i = self.fresh();
-        w.piece(&format!("({}) as {i}", self.expr(index)));
         // Runs of equal targets, each one leaf of the search.
         let mut runs: Vec<(u32, &BrTarget)> = Vec::new();
         for (k, t) in targets.iter().enumerate() {
@@ -1788,9 +1891,26 @@ impl<'a> Gen<'a> {
             dead: true,
             pending: BTreeSet::new(),
         };
+        // Without value moves, one write to `.[2]` serves every target.
+        let moves = runs.iter().any(|(_, t)| match t {
+            BrTarget::Label { assigns, .. } => {
+                assigns.iter().any(|(d, s)| temp_name(*d) != temp_name(*s))
+            }
+            BrTarget::Return { .. } => false,
+        });
+        let mut shared: Vec<Var> = Vec::new();
+        if !moves {
+            for (_, t) in &runs {
+                for v in self.branch_spills(t, tail) {
+                    if !shared.contains(&v) {
+                        shared.push(v);
+                    }
+                }
+            }
+        }
         let mut leaves = Vec::new();
         for (_, t) in &runs {
-            let (code, r) = self.branch(t, tail, true);
+            let (code, r) = self.branch(t, tail, true, moves);
             result.dead &= r.dead;
             result.pending.extend(r.pending);
             leaves.push(format!("{code}."));
@@ -1807,7 +1927,17 @@ impl<'a> Gen<'a> {
                 tree(i, &runs[mid..], &leaves[mid..])
             )
         }
-        let _ = writeln!(w.buf, "({}) |", tree(&i, &runs, &leaves));
+        let spill = if shared.is_empty() {
+            String::new()
+        } else {
+            format!("{} | ", self.spill(&shared))
+        };
+        let _ = writeln!(
+            w.buf,
+            "(({}) as {i} | {spill}{}) |",
+            self.expr(index),
+            tree(&i, &runs, &leaves)
+        );
         if !result.dead {
             // Some target falls through, so the code after it runs.
             result.dead = false;
@@ -2426,6 +2556,24 @@ fn bit_runs(c: u64) -> Vec<(u32, u32)> {
 }
 
 /// Whether `s` needs no parentheses as an operand: a variable, a number, or a path.
+/// The statements in `stmts`, nested ones included.
+fn stmt_count(stmts: &[Stmt]) -> usize {
+    let mut n = 0;
+    Stmt::any(stmts, &mut |_| {
+        n += 1;
+        false
+    });
+    n
+}
+
+/// `$a, $b`: the shorthand jq reads as the keys `a` and `b`, in an object and in a pattern.
+fn var_list(vars: &[Var]) -> String {
+    vars.iter()
+        .map(|v| var_name(*v))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn is_atom(s: &str) -> bool {
     let s = s.trim();
     if let Some(name) = s.strip_prefix('$') {
