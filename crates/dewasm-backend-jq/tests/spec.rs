@@ -20,7 +20,7 @@ use wast::{WastArg, WastRet};
 
 /// Known assertion-level failures.
 ///
-/// - `multi-memory` (`linking0`, `load1`): the same entries, with the same counts, as the Bash list.
+/// - `multi-memory` (`linking0`, `load1`): the entries and counts of the Bash list.
 ///   A module that never converts leaves the state of a registered module out of date.
 ///   The Bash list states the reason in full.
 /// - `nan-bits`: jq can neither read nor build the payload or the sign of a NaN.
@@ -243,7 +243,7 @@ impl dewasm_test_helper::SpecBackend for JqSpec {
         script.push_str(PREAMBLE);
         script.push_str(&glue(&handles));
         // jq refuses more than 4095 local definitions in one, and each call argument is one.
-        // Its parser also refuses a very long pipeline, so the steps go in groups.
+        // Its parser also refuses a very long chain of pipes, so the steps go in groups.
         let lines: Vec<&str> = body.lines().collect();
         let mut chunks = Vec::new();
         for (k, chunk) in lines.chunks(50).enumerate() {

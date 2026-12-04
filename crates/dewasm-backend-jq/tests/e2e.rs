@@ -231,8 +231,8 @@ dewasm_test_helper::partial_override_e2e!(Jq, &format!("{JQ_FD_WRITE}{JQ_PARTIAL
 dewasm_test_helper::wasi_suite!(Jq, Stdio);
 dewasm_test_helper::wasi_suite!(Jq, ArgsEnv);
 // `wasi_suite!(Jq, Poll)`: not called; the bundled WASI has no `poll_oneoff`.
-// `wasi_suite!(Jq, Fs, ...)`, `wasi_root_containment_e2e!`, `standalone_dir_e2e!`, and
-// `cat_example_e2e!`: not called; the bundled WASI has no file system.
+// `wasi_suite!(Jq, Fs, ...)`: not called; the bundled WASI has no file system.
+// `wasi_root_containment_e2e!`, `standalone_dir_e2e!`, `cat_example_e2e!`: the same.
 dewasm_test_helper::standalone_env_e2e!(Jq);
 dewasm_test_helper::printenv_example_e2e!(Jq);
 // jq keeps its frames on the heap, so 5000 guest frames need no fix.
