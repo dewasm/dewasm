@@ -152,7 +152,7 @@ Each rule is stated here in full; the cited decision holds its reasons and rejec
   | Python | 18, 28, 75, 76, 78, 79 |
   | Go | 18, 29 |
   | Java | 18, 30, 108 |
-  | Perl | 18, 55, 91 |
+  | Perl | 18, 55, 91, 114 |
   | Codon | 94 |
   | Spinel | 106, with the Ruby rows |
   | Emacs Lisp | 111 |

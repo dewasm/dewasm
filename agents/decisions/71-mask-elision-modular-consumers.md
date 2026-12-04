@@ -3,8 +3,9 @@
 Status: **Accepted, 2026-08-15.**
 Landed as the shared analysis in `crates/dewasm-backend/src/masking.rs`.
 It is applied in the Ruby backend's expression rendering (`crates/dewasm-backend-ruby/src/lib.rs`).
-The other masked-unsigned backends (Perl, Bash) still mask every site.
-Each can adopt the same analysis against its own unboxed-integer limit.
+The Bash backend still masks every site.
+It can adopt the same analysis against its own unboxed-integer limit.
+The Perl backend adopted the analysis through a model of Perl's integers ([decision 114](114-perl-mask-elision-integer-model.md)).
 The Python backend adopted the analysis with the same 2^62 limit, 2026-08-15 (issue #221).
 The limit judgement and the measurements are in the consequences below.
 [Decision 77](77-mask-constant-folds.md) extends the same machinery with four additions:

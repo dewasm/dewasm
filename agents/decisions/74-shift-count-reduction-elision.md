@@ -4,8 +4,10 @@ Status: **Accepted, 2026-08-15.**
 Landed as `shift_count_mode` in `crates/dewasm-backend/src/masking.rs`.
 The Ruby and Python backends use it (`fn shift_count` in each backend's `lib.rs`).
 The Spinel backend uses it through the Ruby emitter.
-Perl and Bash still emit the reduction at every shift site.
-Each can adopt `shift_count_mode` the same way.
+The Perl backend uses it since 2026-12-04 (issue #248).
+Its `shr_s` helpers then take a reduced count.
+Bash still emits the reduction at every shift site.
+It can adopt `shift_count_mode` the same way.
 A count that folds to 0 removes the shift since 2026-12-02 (issue #249).
 That was a rejected alternative until then; the reasons it now holds are below.
 
@@ -95,6 +97,12 @@ So no per-site reduction exists to fold.
 
   `& 31` occurrences drop from 3,672 to 150 and `& 63` from 942 to 289.
   The rest are variable counts the interval cannot bound, plus the module's own and-operations.
+- The Perl backend took the rule on 2026-12-04 (issue #248).
+  On the converted `sqlite3-shell` (standalone Perl), `& 31` drops from 3,253 to 192.
+  `& 63` drops from 802 to 274.
+  A kept reduction renders its count in the `Reducing` context of [decision 114](114-perl-mask-elision-integer-model.md).
+  `wat/i32_alu` at 2,000,000 iterations runs in 1.39 s user against 1.41 s, Perl 5.44.
+  That run includes the store change of decision 76.
 - The specification harness (decision 3) binds and passes for both backends.
   The i32/i64 shift trials drive counts through function parameters.
   The counts are 32, 33, 64, and wrapped negatives.
