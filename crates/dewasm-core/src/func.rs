@@ -101,6 +101,8 @@ struct Pending {
     fx: Effects,
     /// Node count of `expr` (see `MAX_FOLD_SIZE`).
     size: u32,
+    /// The source position of the first operator in `expr` that can trap.
+    trap_pos: Option<SourcePos>,
 }
 
 /// One operand-stack slot.
@@ -140,6 +142,10 @@ pub struct FuncBuilder<'a> {
     /// Only change points then produce one.
     /// It is per-function: reset for every body.
     last_pos: Option<SourcePos>,
+    /// The position of the first operator that can trap in the operands this operator popped.
+    /// A statement the operator emits takes it, so a trap in a folded statement maps to its line.
+    /// The consuming operator, such as a `local.tee`, can sit on a later line.
+    operand_trap_pos: Option<SourcePos>,
 }
 
 enum FrameKind {
@@ -192,6 +198,7 @@ impl<'a> FuncBuilder<'a> {
             line_table: None,
             cur_pos: None,
             last_pos: None,
+            operand_trap_pos: None,
         }
     }
 
@@ -218,6 +225,7 @@ impl<'a> FuncBuilder<'a> {
         while !self.frames.is_empty() {
             let (op, offset) = reader.read_with_offset()?;
             self.track_source_pos(offset);
+            self.operand_trap_pos = None;
             self.op(op)?;
         }
 
@@ -228,8 +236,32 @@ impl<'a> FuncBuilder<'a> {
         self.frames.last_mut().expect("frame stack is not empty")
     }
 
+    /// Emit a statement built from the operands the current operator popped.
+    /// A call maps to the line of its `call`, which is the line of every frame that calls.
+    /// Any other statement maps to its first operator that can trap.
     fn emit(&mut self, stmt: Stmt) {
-        if let Some(marker) = self.source_marker() {
+        let pos = match stmt {
+            Stmt::Call { .. }
+            | Stmt::CallIndirect { .. }
+            | Stmt::ReturnCall { .. }
+            | Stmt::ReturnCallIndirect { .. } => None,
+            _ => self.operand_trap_pos,
+        };
+        self.emit_at(pos, stmt);
+    }
+
+    /// Push a structured statement at its `end`, with no marker.
+    /// A marker here would sit above the statement's body in the text, before the body's markers.
+    /// It would then move the first statements of the body to its position.
+    /// So the markers stay in text order, which change points need.
+    fn push_structured(&mut self, stmt: Stmt) {
+        self.cur().stmts.push(stmt);
+    }
+
+    /// Emit a statement at `pos`.
+    /// `None` takes the current operator's position.
+    fn emit_at(&mut self, pos: Option<SourcePos>, stmt: Stmt) {
+        if let Some(marker) = self.source_marker(pos) {
             self.cur().stmts.push(marker);
         }
         self.cur().stmts.push(stmt);
@@ -251,11 +283,12 @@ impl<'a> FuncBuilder<'a> {
     }
 
     /// The [`Stmt::SourceLine`] marker to place before the statement about to be emitted.
-    /// `None` when the current source position equals the last marker emitted (change points only).
+    /// The statement is at `pos`, or at the current operator's position for `None`.
+    /// `None` when that position equals the last marker emitted (change points only).
     /// Also `None` when back-mapping is off.
-    fn source_marker(&mut self) -> Option<Stmt> {
+    fn source_marker(&mut self, pos: Option<SourcePos>) -> Option<Stmt> {
         self.line_table?;
-        let pos = self.cur_pos?;
+        let pos = pos.or(self.cur_pos)?;
         if self.last_pos == Some(pos) {
             return None;
         }
@@ -275,16 +308,29 @@ impl<'a> FuncBuilder<'a> {
     }
 
     fn push_pending(&mut self, ty: ValType, expr: Expr, fx: Effects, size: u32) {
+        let own_trap_pos = if fx.trap { self.cur_pos } else { None };
+        let trap_pos = self.operand_trap_pos.or(own_trap_pos);
         self.stack.push(Slot {
             ty,
-            pending: Some(Pending { expr, fx, size }),
+            pending: Some(Pending {
+                expr,
+                fx,
+                size,
+                trap_pos,
+            }),
         });
     }
 
+    /// Pop the top operand.
+    /// Operators pop from the top down, so `operand_trap_pos` ends at the deepest operand's.
+    /// That is the first in evaluation order.
     fn pop_expr(&mut self) -> (Expr, Effects, u32) {
         let slot = self.stack.pop().expect("value stack is not empty");
         match slot.pending {
-            Some(p) => (p.expr, p.fx, p.size),
+            Some(p) => {
+                self.operand_trap_pos = p.trap_pos.or(self.operand_trap_pos);
+                (p.expr, p.fx, p.size)
+            }
             None => {
                 let depth = self.stack.len() as u32;
                 (
@@ -322,10 +368,13 @@ impl<'a> FuncBuilder<'a> {
             ty,
         };
         self.temps.insert(temp);
-        self.emit(Stmt::Assign {
-            dst: temp,
-            expr: p.expr,
-        });
+        self.emit_at(
+            p.trap_pos,
+            Stmt::Assign {
+                dst: temp,
+                expr: p.expr,
+            },
+        );
     }
 
     /// A temp at depth `depth` (or above) is about to be written.
@@ -701,7 +750,7 @@ impl<'a> FuncBuilder<'a> {
                     // The fallthrough return does not route through `emit`.
                     // So add its source marker here too.
                     // Folded bodies frequently collapse to just this statement.
-                    if let Some(marker) = self.source_marker() {
+                    if let Some(marker) = self.source_marker(self.operand_trap_pos) {
                         body.push(marker);
                     }
                     body.push(Stmt::Return { values });
@@ -729,7 +778,7 @@ impl<'a> FuncBuilder<'a> {
                             referenced: frame.referenced,
                         };
                         if frame.referenced {
-                            self.emit(Stmt::Block {
+                            self.push_structured(Stmt::Block {
                                 label,
                                 body: frame.stmts,
                             });
@@ -744,7 +793,7 @@ impl<'a> FuncBuilder<'a> {
                             referenced: frame.referenced,
                         };
                         if frame.referenced {
-                            self.emit(Stmt::Loop {
+                            self.push_structured(Stmt::Loop {
                                 label,
                                 body: frame.stmts,
                             });
@@ -762,7 +811,7 @@ impl<'a> FuncBuilder<'a> {
                             Some(then) => (then, frame.stmts),
                             None => (frame.stmts, Vec::new()),
                         };
-                        self.emit(Stmt::If {
+                        self.push_structured(Stmt::If {
                             label,
                             cond,
                             then,
@@ -772,7 +821,7 @@ impl<'a> FuncBuilder<'a> {
                     FrameKind::TryTable { catches } => {
                         // Always emitted, never spliced, even if nothing branches to its own label.
                         // The catch clauses matter in that case too.
-                        self.emit(Stmt::TryTable {
+                        self.push_structured(Stmt::TryTable {
                             label: Label {
                                 id: frame.label_id,
                                 referenced: frame.referenced,
@@ -840,8 +889,14 @@ impl<'a> FuncBuilder<'a> {
             }
             Operator::If { blockty } => {
                 let (cond, _, _) = self.pop_expr();
+                let cond_pos = self.operand_trap_pos;
                 let (params, results) = self.block_type(blockty)?;
                 self.spill_all();
+                // The `if` statement is pushed at its `end`, right after this marker.
+                // So the marker is the one that the condition's line follows.
+                if let Some(marker) = self.source_marker(cond_pos) {
+                    self.cur().stmts.push(marker);
+                }
                 self.push_frame(
                     FrameKind::If {
                         cond,

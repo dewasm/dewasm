@@ -12,11 +12,20 @@
 //!
 //! - the directive is emitted at column 1, since Go honors it nowhere else;
 //! - it is never emitted with a `line 0`, which `go build` rejects.
+//!
+//! Its `/*line*/` directives at the start of a statement line are markers too.
+//!
+//! The trap trace case runs a program that traps two calls deep.
+//! A standalone program converted with the flag then prints each frame at its source line.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use dewasm_backend_bash::find_bash5;
 use dewasm_backend_go::find_go;
+use dewasm_backend_java::{find_java, find_javac};
+use dewasm_backend_perl::find_perl;
+use dewasm_backend_python::find_python;
 use dewasm_backend_ruby::find_ruby;
 
 fn dewasm_bin() -> &'static str {
@@ -67,17 +76,20 @@ fn run_dewasm(args: &[&str]) -> Output {
 }
 
 /// Convert `cowsay-debug.wasm` to `target` at `out`, with `--dwarf-line` if and only if `dwarf`.
-fn convert(target: &str, out: &Path, dwarf: bool) -> String {
+/// A `module_name` converts in library mode under that name, and `None` in standalone mode.
+fn convert(target: &str, out: &Path, module_name: Option<&str>, dwarf: bool) -> String {
     let wasm = cowsay_debug_wasm();
     let mut args = vec![
         wasm.to_str().unwrap(),
         "-t",
         target,
-        "-m",
-        "standalone",
         "-o",
         out.to_str().unwrap(),
     ];
+    match module_name {
+        Some(name) => args.extend(["-m", "library", "--module-name", name]),
+        None => args.extend(["-m", "standalone"]),
+    }
     if dwarf {
         args.push("--dwarf-line");
     }
@@ -162,6 +174,19 @@ fn is_marker_after(line: &str, comment: &str) -> bool {
     }
 }
 
+/// `line` without a `/*line :L:C*/ ` directive after its indentation.
+fn strip_go_line_prefix(line: &str) -> String {
+    let body = line.trim_start_matches('\t');
+    let indent = &line[..line.len() - body.len()];
+    match body
+        .strip_prefix("/*line :")
+        .and_then(|rest| rest.split_once("*/ "))
+    {
+        Some((_, rest)) => format!("{indent}{rest}"),
+        None => line.to_string(),
+    }
+}
+
 #[test]
 fn go_dwarf_line_markers_are_neutral_and_build() {
     let dir = tempdir("go");
@@ -173,8 +198,9 @@ fn go_dwarf_line_markers_are_neutral_and_build() {
     let plain_path = pdir.join("main.go");
     let dwarf_path = ddir.join("main.go");
 
-    let plain = convert("go", &plain_path, false);
-    let dwarf = convert("go", &dwarf_path, true);
+    // The standalone main gains the trap trace with the flag, so the text check uses a library.
+    let plain = convert("go", &dir.join("plain_lib.go"), Some("cowsay"), false);
+    let dwarf = convert("go", &dir.join("dwarf_lib.go"), Some("cowsay"), true);
 
     assert!(
         dwarf
@@ -195,26 +221,40 @@ fn go_dwarf_line_markers_are_neutral_and_build() {
         assert_ne!(after, "0", "//line must never carry line 0: {l:?}");
     }
 
+    assert!(
+        dwarf
+            .lines()
+            .any(|l| l.trim_start().starts_with("/*line :")),
+        "expected /*line*/ directives"
+    );
     let stripped = strip_markers(&dwarf, |l| l.starts_with("//line "));
+    let stripped: String = stripped
+        .lines()
+        .map(|l| format!("{}\n", strip_go_line_prefix(l)))
+        .collect();
     assert_eq!(
         stripped, plain,
-        "flagged Go source must equal plain after stripping //line"
+        "flagged Go source must equal plain after stripping //line and /*line*/"
     );
 
+    convert("go", &plain_path, None, false);
+    convert("go", &dwarf_path, None, true);
     let (out_p, code_p) = run_go(&plain_path);
     let (out_d, code_d) = run_go(&dwarf_path);
     assert_eq!(out_p, &COWSAY_STDOUT[1..]);
     assert_eq!((out_p, code_p), (out_d, code_d));
 }
 
+/// The Ruby standalone main gains the trap trace with the flag.
+/// So the comment-only check converts in library mode, which has no main.
 #[test]
 fn ruby_dwarf_line_markers_are_neutral_and_run() {
     let dir = tempdir("ruby");
     let plain_path = dir.join("plain.rb");
     let dwarf_path = dir.join("dwarf.rb");
 
-    let plain = convert("ruby", &plain_path, false);
-    let dwarf = convert("ruby", &dwarf_path, true);
+    let plain = convert("ruby", &dir.join("plain_lib.rb"), Some("Cowsay"), false);
+    let dwarf = convert("ruby", &dir.join("dwarf_lib.rb"), Some("Cowsay"), true);
 
     assert!(
         dwarf
@@ -229,6 +269,8 @@ fn ruby_dwarf_line_markers_are_neutral_and_run() {
         "flagged Ruby source must equal plain after stripping markers"
     );
 
+    convert("ruby", &plain_path, None, false);
+    convert("ruby", &dwarf_path, None, true);
     let (out_p, code_p) = run_ruby(&plain_path);
     let (out_d, code_d) = run_ruby(&dwarf_path);
     assert_eq!(out_p, &COWSAY_STDOUT[1..]);
@@ -236,38 +278,170 @@ fn ruby_dwarf_line_markers_are_neutral_and_run() {
 }
 
 /// Every other target accepts `--dwarf-line` and changes nothing but its comments.
-/// Python, Perl, Codon, Emacs Lisp, and Vim9 script render the markers as comments.
-/// Bash and Java drop them, so their output equals the plain output.
+/// Python, Perl, Bash, Java, Codon, Emacs Lisp, and Vim9 script render the markers as comments.
+/// The first four add the trap trace to the standalone main, so they convert as libraries.
 /// Running the programs is the Go and Ruby cases' business.
 #[test]
 fn dwarf_line_flag_changes_only_comments_in_other_targets() {
-    for (target, comment) in [
-        ("python", Some("# ")),
-        ("perl", Some("# ")),
-        ("codon", Some("# ")),
-        ("elisp", Some(";; ")),
-        ("vim9", Some("# ")),
-        ("bash", None),
-        ("java", None),
+    for (target, module_name, comment) in [
+        ("python", Some("cowsay"), "# "),
+        ("perl", Some("cowsay"), "# "),
+        ("bash", Some("cowsay"), "# "),
+        ("java", Some("Cowsay"), "// "),
+        ("codon", None, "# "),
+        ("elisp", None, ";; "),
+        ("vim9", None, "# "),
     ] {
         let dir = tempdir(target);
-        let plain = convert(target, &dir.join(format!("plain.{target}")), false);
-        let dwarf = convert(target, &dir.join(format!("dwarf.{target}")), true);
-        if let Some(comment) = comment {
-            let is_marker = |l: &str| is_marker_after(l, comment);
-            assert!(
-                dwarf
-                    .lines()
-                    .any(|l| is_marker(l) && l.contains("cowsay.c")),
-                "expected a {target} comment marker into cowsay.c"
+        let plain = convert(
+            target,
+            &dir.join(format!("plain.{target}")),
+            module_name,
+            false,
+        );
+        let dwarf = convert(
+            target,
+            &dir.join(format!("dwarf.{target}")),
+            module_name,
+            true,
+        );
+        let is_marker = |l: &str| is_marker_after(l, comment);
+        assert!(
+            dwarf
+                .lines()
+                .any(|l| is_marker(l) && l.contains("cowsay.c")),
+            "expected a {target} comment marker into cowsay.c"
+        );
+        assert_eq!(
+            strip_markers(&dwarf, is_marker),
+            plain,
+            "flagged {target} source must equal plain after stripping markers"
+        );
+    }
+}
+
+/// `trap_trace.wat`, compiled with the DWARF line table the `wat` crate generates for it.
+/// The table names the file `./trap_trace.wat`.
+fn trap_trace_wasm(dir: &Path) -> PathBuf {
+    let wat = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../dewasm-test-helper/fixtures/wat/trap_trace.wat");
+    let text = std::fs::read_to_string(&wat).unwrap();
+    let bytes = wat::Parser::new()
+        .generate_dwarf(wat::GenerateDwarf::Lines)
+        .parse_str(Some(Path::new("trap_trace.wat")), &text)
+        .unwrap();
+    let out = dir.join("trap_trace.wasm");
+    std::fs::write(&out, bytes).unwrap();
+    out
+}
+
+/// How a trap test program runs: through an interpreter, or built first.
+enum Runner {
+    Interpreter(PathBuf),
+    Go,
+    Java,
+}
+
+/// Build if needed and run `prog`, converted for `runner`, from `dir`.
+fn run_trap_program(runner: &Runner, dir: &Path, prog: &str) -> Output {
+    let build = |tool: PathBuf, args: &[&str]| {
+        let r = Command::new(tool).args(args).current_dir(dir).output();
+        let r = r.expect("spawn build");
+        assert!(r.status.success(), "build failed: {r:?}");
+    };
+    let mut run = match runner {
+        Runner::Interpreter(interpreter) => {
+            let mut c = Command::new(interpreter);
+            c.arg(prog);
+            c
+        }
+        Runner::Go => {
+            build(
+                find_go().expect("go not found: see docs/testing.md"),
+                &["build", "-o", "prog_bin", prog],
+            );
+            Command::new(dir.join("prog_bin"))
+        }
+        Runner::Java => {
+            build(
+                find_javac().expect("javac not found: see docs/testing.md"),
+                &[prog],
+            );
+            let mut c = Command::new(find_java().expect("java not found: see docs/testing.md"));
+            c.args(["-cp", ".", "Main"]);
+            c
+        }
+    };
+    run.current_dir(dir).output().expect("spawn program")
+}
+
+/// A standalone program converted with `--dwarf-line` prints a trap's frames at their source lines.
+/// Without the flag it prints the `trap:` line alone.
+/// Each program runs from its own directory under a relative path, as `ruby prog.rb` does.
+/// Go joins a relative `//line` file name to the generated file's directory.
+/// So its frames name `trap_trace.wat` under that directory instead of `./trap_trace.wat`.
+#[test]
+fn standalone_trap_prints_source_frames() {
+    let interpreter = |found: Option<PathBuf>, name: &str| {
+        Runner::Interpreter(
+            found.unwrap_or_else(|| panic!("{name} not found: see docs/testing.md")),
+        )
+    };
+    for (target, runner, function_prefix) in [
+        ("ruby", interpreter(find_ruby(), "ruby >= 4.0"), "_"),
+        ("python", interpreter(find_python(), "python3"), "_"),
+        ("perl", interpreter(find_perl(), "perl"), "_"),
+        ("bash", interpreter(find_bash5(), "bash >= 5"), "program_"),
+        ("go", Runner::Go, ""),
+        ("java", Runner::Java, ""),
+    ] {
+        for dwarf in [false, true] {
+            // Java's program is always `Main.java`, so each one has a directory of its own.
+            let dir = tempdir(&format!("trap-{target}-{dwarf}"));
+            let wasm = trap_trace_wasm(&dir);
+            let prog = match target {
+                "java" => "Main.java".to_string(),
+                _ => format!("prog.{target}"),
+            };
+            let out = dir.join(&prog);
+            let mut args = vec![wasm.to_str().unwrap(), "-t", target, "-m", "standalone"];
+            args.extend(["--function-names", "-o", out.to_str().unwrap()]);
+            if dwarf {
+                args.push("--dwarf-line");
+            }
+            let r = run_dewasm(&args);
+            assert!(r.status.success(), "{target} convert failed: {r:?}");
+
+            let run = run_trap_program(&runner, &dir, &prog);
+            let file = match target {
+                "go" => format!("{}/trap_trace.wat", go_source_dir(&run.stderr)),
+                _ => "./trap_trace.wat".to_string(),
+            };
+            let mut expected = String::from("trap: integer divide by zero\n");
+            if dwarf {
+                for (function, line) in [("f0_divide", 6), ("f1_middle", 10), ("f2_start", 14)] {
+                    expected += &format!("    at {function_prefix}{function} ({file}:{line})\n");
+                }
+            }
+            assert_eq!(
+                String::from_utf8_lossy(&run.stderr),
+                expected,
+                "{target} (dwarf={dwarf}) standard error"
             );
             assert_eq!(
-                strip_markers(&dwarf, is_marker),
-                plain,
-                "flagged {target} source must equal plain after stripping markers"
+                run.status.code(),
+                Some(134),
+                "{target} (dwarf={dwarf}) exit status"
             );
-        } else {
-            assert_eq!(dwarf, plain, "{target} must drop the markers");
         }
     }
+}
+
+/// The directory a Go trace puts before `trap_trace.wat`, or an empty string without one.
+/// The test then compares the rest of the trace exactly.
+fn go_source_dir(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    text.split_once(" (")
+        .and_then(|(_, rest)| rest.split_once("/trap_trace.wat:"))
+        .map_or_else(String::new, |(dir, _)| dir.to_string())
 }

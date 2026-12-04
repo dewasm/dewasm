@@ -42,10 +42,10 @@ use dewasm_backend::masking::{
     Elision, MaskContext, ShiftCountMode,
 };
 use dewasm_backend::{
-    check_module_support, hex_string, is_boolean, is_ident, is_wasi_module, load_code, local_runs,
-    module_name_error, signed_view_rel_op, stmts_use_tail_calls, store_code, terminates, type_key,
-    wasi_bundled, Backend, CodeWriter, GenOptions, Mode, OutputFile, RuntimeBundler,
-    RuntimeLinkage, RuntimeScope, SupportStatus,
+    check_module_support, has_source_lines, hex_string, is_boolean, is_ident, is_wasi_module,
+    load_code, local_runs, module_name_error, signed_view_rel_op, stmts_use_tail_calls, store_code,
+    terminates, type_key, wasi_bundled, Backend, CodeWriter, GenOptions, Mode, OutputFile,
+    RuntimeBundler, RuntimeLinkage, RuntimeScope, SupportStatus,
 };
 use dewasm_backend::{extract, fuse, licm, selfcall};
 use dewasm_core::feature::Feature;
@@ -82,6 +82,9 @@ pub struct Dialect<'a> {
     /// None of those quiets a signaling NaN, which wasm requires of an arithmetic result.
     /// When set, such an operation quiets its own result.
     pub folds_float_identities: bool,
+    /// Whether a raised exception carries its backtrace.
+    /// With `--dwarf-line` markers, the standalone main then maps a trap's frames to them.
+    pub has_backtraces: bool,
 }
 
 fn ruby_dialect() -> Dialect<'static> {
@@ -90,6 +93,7 @@ fn ruby_dialect() -> Dialect<'static> {
         bundler: bundler(),
         i64: I64Repr::MaskedUnsigned,
         folds_float_identities: false,
+        has_backtraces: true,
     }
 }
 
@@ -414,10 +418,15 @@ pub fn generate(
 
     // The Exit/Trap rescue clauses in the standalone main need these.
     // They do so even when the module itself never references them.
+    let source_trace =
+        opts.mode == Mode::Standalone && dialect.has_backtraces && has_source_lines(module);
     let mut extra_seeds = BTreeSet::new();
     if opts.mode == Mode::Standalone {
         extra_seeds.insert("rt/trap".to_string());
         extra_seeds.insert("rt/exit".to_string());
+        if source_trace {
+            extra_seeds.insert("rt/source_trace".to_string());
+        }
     }
 
     let (class_src, _) = generate_class_inner(
@@ -508,6 +517,9 @@ pub fn generate(
         w.line(format!("rescue {class_name}::Rt::Trap => e"));
         w.indent();
         w.line("warn \"trap: #{e.message}\"");
+        if source_trace {
+            w.line(format!("warn(*{class_name}::Rt.source_trace(e, __FILE__))"));
+        }
         w.line("exit 134");
         w.dedent();
         w.line("end");

@@ -856,6 +856,9 @@ version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10"
 dependencies = [
+ "fnv",
+ "hashbrown 0.17.2",
+ "indexmap",
  "stable_deref_trait",
 ]
 
@@ -2053,6 +2056,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69d90bcf581b501aa1c358bc5dc0faa979cd375796908860ebcb6d1d70b907c7"
 dependencies = [
  "bumpalo",
+ "gimli 0.34.0",
  "leb128fmt",
  "memchr",
  "unicode-width",

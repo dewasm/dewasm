@@ -46,15 +46,15 @@ use std::sync::OnceLock;
 
 use anyhow::Result;
 use dewasm_backend::{
-    check_module_support, comparison, is_boolean, is_ident, is_wasi_module, load_method,
-    local_runs, module_name_error, stmts_use_tail_calls, store_method, terminates, type_key,
-    wasi_bundled, Backend, CodeWriter, CompareOperands, GenOptions, Mode, OutputFile,
+    check_module_support, comparison, has_source_lines, is_boolean, is_ident, is_wasi_module,
+    load_method, local_runs, module_name_error, stmts_use_tail_calls, store_method, terminates,
+    type_key, wasi_bundled, Backend, CodeWriter, CompareOperands, GenOptions, Mode, OutputFile,
     RuntimeBundler, RuntimeScope, SupportStatus,
 };
 use dewasm_core::feature::Feature;
 use dewasm_core::ir::{
     BinOp, BrTarget, CatchClause, ElemItem, ElemKind, ExportKind, Expr, Func, FuncType, Label,
-    Module, Stmt, Temp, UnOp, ValType,
+    Module, SourcePos, Stmt, Temp, UnOp, ValType,
 };
 
 include!(concat!(env!("OUT_DIR"), "/units.rs"));
@@ -419,6 +419,7 @@ fn new_gen(
         mv_counter: Cell::new(0),
         cur_base: RefCell::new(String::new()),
         cur_frame_ty: RefCell::new(String::new()),
+        cur_marker: Cell::new(None),
         part_defs: RefCell::new(Vec::new()),
         costs: CostMemo::default(),
         elem_capture: Cell::new(false),
@@ -483,6 +484,10 @@ fn generate_source(module: &Module, opts: &GenOptions) -> Result<String> {
         gen.use_unit("rt/exit");
         gen.use_unit("rt/trap");
     }
+    let source_trace = standalone && has_source_lines(module);
+    if source_trace {
+        gen.use_unit("rt/source_trace");
+    }
 
     let uses = gen.uses.borrow().clone();
     // The runtime lives *inside* the module class.
@@ -504,7 +509,7 @@ fn generate_source(module: &Module, opts: &GenOptions) -> Result<String> {
     out.push_str("}\n");
     if standalone {
         out.push('\n');
-        out.push_str(&main_class(&type_name, wasi));
+        out.push_str(&main_class(&type_name, wasi, source_trace));
     }
     Ok(out)
 }
@@ -538,7 +543,7 @@ fn reindent(src: &str, levels: usize) -> String {
 /// So `_start` runs on a 64 MiB thread instead.
 /// Exceptions thrown on that thread do not cross `Thread.join()`.
 /// So the runnable catches everything and hands the result back through `failure`.
-fn main_class(type_name: &str, wasi: bool) -> String {
+fn main_class(type_name: &str, wasi: bool, source_trace: bool) -> String {
     let args = if wasi { "wasiArgs" } else { "null" };
     let env = if wasi { "wasiEnv" } else { "new String[0]" };
     let preopens = if wasi { "preopens" } else { "null" };
@@ -647,6 +652,13 @@ fn main_class(type_name: &str, wasi: bool) -> String {
         "\t\t}} else if (failure[0] instanceof {type_name}.Rt.Trap) {{\n"
     ));
     out.push_str("\t\t\tSystem.err.print(\"trap: \" + failure[0].getMessage() + \"\\n\");\n");
+    if source_trace {
+        out.push_str(&format!(
+            "\t\t\tfor (String l : {type_name}.Rt.source_trace(failure[0])) {{\n\
+             \t\t\t\tSystem.err.print(l + \"\\n\");\n\
+             \t\t\t}}\n"
+        ));
+    }
     out.push_str("\t\t\tSystem.err.flush();\n");
     out.push_str("\t\t\tSystem.exit(134);\n");
     out.push_str("\t\t} else if (failure[0] instanceof RuntimeException) {\n");
@@ -837,6 +849,8 @@ struct Gen<'a> {
     /// Base name (`f47`) and frame type (`Frame47`) of the current function.
     cur_base: RefCell<String>,
     cur_frame_ty: RefCell<String>,
+    /// The source-line marker in effect at the statement being emitted, in IR order.
+    cur_marker: Cell<Option<SourcePos>>,
     /// Part-method definitions produced while emitting the current function.
     /// They are flushed after its entry method.
     part_defs: RefCell<Vec<String>>,
@@ -2081,6 +2095,7 @@ impl<'a> Gen<'a> {
     }
 
     fn function(&self, w: &mut CodeWriter, idx: u32, func: &Func) {
+        self.cur_marker.set(None);
         let ty = &self.module.types[func.type_idx as usize];
         let nparams = ty.params.len();
         let results = &ty.results;
@@ -2513,6 +2528,30 @@ impl<'a> Gen<'a> {
         w.line("}");
     }
 
+    /// A `// file:line` comment for a source-line marker.
+    fn marker_text(&self, pos: SourcePos) -> String {
+        format!(
+            "// {}:{}",
+            self.module.debug_files[pos.file as usize], pos.line
+        )
+    }
+
+    /// Restate the marker in effect when `w` holds another one, or none.
+    /// A part method or a state then starts with the marker of its first statement.
+    /// A frame in it finds that marker without searching past its own method.
+    fn restate_marker(&self, w: &mut CodeWriter, stmt: &Stmt) {
+        let Some(pos) = self.cur_marker.get() else {
+            return;
+        };
+        if matches!(stmt, Stmt::SourceLine(_)) {
+            return;
+        }
+        let text = self.marker_text(pos);
+        if w.last_marker() != Some(text.as_str()) {
+            w.marker_line(text);
+        }
+    }
+
     /// Emit one statement, adding its free branch targets to `free` (see `emit_body`).
     fn emit_stmt(
         &self,
@@ -2521,6 +2560,7 @@ impl<'a> Gen<'a> {
         guarded: &mut bool,
         free: &mut BTreeSet<u32>,
     ) {
+        self.restate_marker(w, stmt);
         match stmt {
             Stmt::Block { label, body } => {
                 let mut inner = self.emit_body(w, body, *guarded);
@@ -2576,10 +2616,12 @@ impl<'a> Gen<'a> {
                 *guarded = *guarded || !inner.is_empty();
                 free.extend(inner);
             }
-            // REASON: Java has no line-directive to render source-line markers into.
-            // Drop them here, not via the `_br` guard.
-            // So guard state and emitted output stay byte-identical to a non-`--dwarf-line` build.
-            Stmt::SourceLine(_) => {}
+            // A comment, outside the `_br` guard: it runs nothing.
+            // A standalone main searches up from a trap's frames for it (`rt/source_trace`).
+            Stmt::SourceLine(pos) => {
+                self.cur_marker.set(Some(*pos));
+                w.marker_line(self.marker_text(*pos));
+            }
             // Every other statement is a leaf; `simple_stmt` matches them all exhaustively.
             // So a new variant is a compile error there rather than silent output.
             _ => {
@@ -3011,8 +3053,7 @@ impl<'a> Gen<'a> {
             Stmt::ThrowRef { exn } => {
                 w.line(format!("{}({});", self.rt("throw_ref"), self.expr(exn)));
             }
-            // REASON: Java has no line-directive to render source-line markers into.
-            // `emit_stmt` drops them before routing here.
+            // REASON: `emit_stmt` renders markers before routing here.
             // So this arm is unreachable, but kept for the exhaustive match.
             Stmt::SourceLine(_) => {}
             Stmt::TableInit {
@@ -3695,6 +3736,7 @@ fn ret_slot_ty(results: &[ValType]) -> String {
 }
 
 /// The most lines of a state body that `thread_jumps` copies into the states jumping to it.
+/// A source-line marker does not count, so `--dwarf-line` copies the same states.
 const THREAD_LINES: usize = 16;
 
 /// Replace a state's final, unconditional transition to a short state with that state's body.
@@ -3711,7 +3753,8 @@ fn thread_jumps(texts: &mut [String], edges: &mut Vec<(u32, u32)>) {
             continue;
         };
         let body = &originals[to];
-        if to == from || body.lines().count() > THREAD_LINES {
+        let code_lines = body.lines().filter(|l| !is_marker_comment(l)).count();
+        if to == from || code_lines > THREAD_LINES {
             continue;
         }
         text.truncate(cut);
@@ -3724,6 +3767,12 @@ fn thread_jumps(texts: &mut [String], edges: &mut Vec<(u32, u32)>) {
         );
     }
     edges.extend(added);
+}
+
+/// Whether a line of a function body is a source-line marker.
+/// The only other comments are in the runtime, never in a body.
+fn is_marker_comment(line: &str) -> bool {
+    line.trim_start().starts_with("// ")
 }
 
 /// The final line of a state body when it is an unconditional transition at the top level.
@@ -3976,7 +4025,7 @@ impl CostMemo {
                 self.0.borrow_mut().insert(key, c);
                 c
             }
-            // A source-line marker emits nothing in Java, and `--dwarf-line` must not move a split.
+            // A source-line marker is a comment, and `--dwarf-line` must not move a split.
             Stmt::SourceLine(_) => 0,
             // Only a statement holding a body is worth a `CostMemo` entry.
             // Every other one is computed directly, and `compute` matches them exhaustively.

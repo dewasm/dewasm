@@ -41,10 +41,10 @@ use dewasm_backend::masking::{
     fold_and_chain, shift_width, un_operand_context, Elision, IntModel, MaskContext, ShiftCountMode,
 };
 use dewasm_backend::{
-    check_module_support, hex_string, is_boolean, is_ident, is_wasi_module, local_runs,
-    module_name_error, signed_view_rel_op, stmts_use_tail_calls, type_key, wasi_bundled, Backend,
-    CodeWriter, GenOptions, Mode, OutputFile, RuntimeBundler, RuntimeLinkage, RuntimeScope,
-    SupportStatus,
+    check_module_support, has_source_lines, hex_string, is_boolean, is_ident, is_wasi_module,
+    local_runs, module_name_error, signed_view_rel_op, stmts_use_tail_calls, type_key,
+    wasi_bundled, Backend, CodeWriter, GenOptions, Mode, OutputFile, RuntimeBundler,
+    RuntimeLinkage, RuntimeScope, SupportStatus,
 };
 use dewasm_core::feature::Feature;
 use dewasm_core::ir::{
@@ -291,10 +291,15 @@ impl Backend for PerlBackend {
 
         // The Exit/Trap handlers in the standalone main need these.
         // They need them even when the module itself never references them.
+        let source_trace = opts.mode == Mode::Standalone && has_source_lines(module);
         let mut extra_seeds = BTreeSet::new();
         if opts.mode == Mode::Standalone {
             extra_seeds.insert("rt/trap".to_string());
             extra_seeds.insert("rt/exit".to_string());
+            if source_trace {
+                extra_seeds.insert("rt/record_trap_frames".to_string());
+                extra_seeds.insert("rt/source_trace".to_string());
+            }
         }
 
         let (package_src, _) = generate_package_inner(
@@ -389,14 +394,22 @@ impl Backend for PerlBackend {
             } else {
                 w.line(format!("my $_inst = {package_name}->new({{}});"));
             }
+            if source_trace {
+                w.line(format!("$SIG{{__DIE__}} = \\&{rt}::record_trap_frames;"));
+            }
             w.line("eval { $_inst->invoke('_start'); };");
             w.line("if (my $_e = $@) {");
             w.indent();
             w.line(format!(
                 "exit($_e->{{code}}) if ref($_e) && $_e->isa('{rt}::Exit');"
             ));
+            let trace = if source_trace {
+                format!(" print STDERR \"$_\\n\" for {rt}::source_trace($_e, __FILE__);")
+            } else {
+                String::new()
+            };
             w.line(format!(
-                "if (ref($_e) && $_e->isa('{rt}::Trap')) {{ print STDERR \"trap: $_e->{{message}}\\n\"; exit(134); }}"
+                "if (ref($_e) && $_e->isa('{rt}::Trap')) {{ print STDERR \"trap: $_e->{{message}}\\n\";{trace} exit(134); }}"
             ));
             w.line("die $_e;");
             w.dedent();

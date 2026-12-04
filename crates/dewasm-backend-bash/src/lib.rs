@@ -37,9 +37,9 @@ use std::sync::OnceLock;
 
 use anyhow::Result;
 use dewasm_backend::{
-    check_module_support, is_ident, is_wasi_module, module_name_error, stmts_use_tail_calls,
-    type_key, wasi_bundled, Backend, CodeWriter, GenOptions, Mode, OutputFile, RuntimeBundler,
-    RuntimeScope, SupportStatus,
+    check_module_support, has_source_lines, is_ident, is_wasi_module, module_name_error,
+    stmts_use_tail_calls, type_key, wasi_bundled, Backend, CodeWriter, GenOptions, Mode,
+    OutputFile, RuntimeBundler, RuntimeScope, SupportStatus,
 };
 use dewasm_core::feature::Feature;
 use dewasm_core::ir::{
@@ -291,10 +291,14 @@ impl Backend for BashBackend {
 
         // The status mappings in the standalone main need these.
         // They do so even when the module itself never references them.
+        let source_trace = opts.mode == Mode::Standalone && has_source_lines(module);
         let mut extra_seeds = BTreeSet::new();
         if opts.mode == Mode::Standalone {
             extra_seeds.insert("rt/trap".to_string());
             extra_seeds.insert("rt/exit".to_string());
+            if source_trace {
+                extra_seeds.insert("rt/source_trace".to_string());
+            }
         }
 
         // Embedded output carries its own runtime copy under its own prefix.
@@ -392,10 +396,26 @@ impl Backend for BashBackend {
             w.line(format!(
                 "{prefix}init || {{ echo \"init failed (status $?): $TRAP_MSG\" >&2; exit 1; }}"
             ));
+            let trace = if source_trace {
+                // A trap returns a status, so its call stack is gone when this main sees it.
+                // So wrap the trap function to record the stack first.
+                // The wrapper calls a renamed copy of the original, which keeps its behavior.
+                let trap = format!("{rt_prefix}rt_trap");
+                w.line(format!("__def=$(declare -f {trap})"));
+                w.line(format!("eval \"__untraced_trap${{__def#{trap}}}\""));
+                w.line(format!(
+                    "{trap}() {{ TRAP_LINES=(\"${{BASH_LINENO[@]}}\"); TRAP_FUNCS=(\"${{FUNCNAME[@]}}\"); __untraced_trap \"$@\"; }}"
+                ));
+                format!(" {rt_prefix}rt_source_trace \"${{BASH_SOURCE[0]}}\" >&2;")
+            } else {
+                String::new()
+            };
             w.line(format!("{prefix}invoke '_start'"));
             w.line("__st=$?");
             w.line("if (( __st == 133 )); then exit $(( EXIT_CODE & 0xff )); fi");
-            w.line("if (( __st == 134 )); then echo \"trap: $TRAP_MSG\" >&2; exit 134; fi");
+            w.line(format!(
+                "if (( __st == 134 )); then echo \"trap: $TRAP_MSG\" >&2;{trace} exit 134; fi"
+            ));
             w.line("exit $__st");
             out.push_str(&w.finish());
         }
@@ -1381,9 +1401,10 @@ impl<'a> Gen<'a> {
             Stmt::TryTable { .. } | Stmt::Throw { .. } | Stmt::ThrowRef { .. } => {
                 unreachable!("exception handling is refused by check_module_support")
             }
-            // REASON: DWARF source-line back-mapping is out of scope for Bash.
-            // The marker renders nothing, keeping output identical to a non-`--dwarf-line` build.
-            Stmt::SourceLine(_) => {}
+            Stmt::SourceLine(pos) => {
+                let file = &self.module.debug_files[pos.file as usize];
+                w.line(format!("# {file}:{}", pos.line));
+            }
         }
     }
 

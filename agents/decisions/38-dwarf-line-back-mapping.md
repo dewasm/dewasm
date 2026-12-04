@@ -10,6 +10,11 @@ Default (no-flag) output is byte-identical to before.
 *On that larger program, markers changed code in three places; each now gives a marker no weight.*
 *Those are loop extraction (`extract`), the call fusion of Python and Codon, and Java's splits.*
 *The tests now check comment-only change in every backend, not only Go and Ruby.*
+*Changed 2026-12-04 by [decision 115](115-trap-trace-source-lines.md): Bash and Java now render comment markers.*
+*Go restates the position on each later line that can panic or call, in a `/*line*/` directive.*
+*It ends the position after each function, so the code after it names no source file.*
+*A statement other than a call maps to its first operator that can trap.*
+*A `block`, `loop`, or `try_table` takes no marker at its `end`, and an `if` takes one at its start.*
 
 ## Context
 

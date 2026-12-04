@@ -616,6 +616,13 @@ pub fn is_wasi_module(name: &str) -> bool {
     WASI_MODULES.contains(&name)
 }
 
+/// Whether `module` carries [`ir::Stmt::SourceLine`] markers, which `--dwarf-line` adds.
+/// A standalone main then prints a trap's frames at the source positions of their markers.
+/// Without markers, its output stays the same as before that trace existed.
+pub fn has_source_lines(module: &ir::Module) -> bool {
+    !module.debug_files.is_empty()
+}
+
 /// Whether the generated artifact carries the built-in WASI as an import fallback.
 /// If so, it takes the backend's arguments/environment/preopens entry points.
 /// Its standalone main then parses `--dir`.
@@ -967,6 +974,18 @@ pub struct CodeWriter {
     buf: String,
     indent: usize,
     indent_str: &'static str,
+    line_prefix: Option<LinePrefix>,
+    /// The last line written by [`CodeWriter::marker_line`].
+    last_marker: Option<String>,
+}
+
+/// Text that [`CodeWriter::line`] puts after the indentation, such as a Go `/*line*/` directive.
+pub struct LinePrefix {
+    pub text: String,
+    /// Whether a line, without its indentation, takes the text.
+    pub wanted: fn(&str) -> bool,
+    /// The next line takes no text, empty or not.
+    pub skip_next: bool,
 }
 
 impl CodeWriter {
@@ -975,11 +994,21 @@ impl CodeWriter {
             buf: String::new(),
             indent: 0,
             indent_str,
+            line_prefix: None,
+            last_marker: None,
         }
     }
 
     pub fn line(&mut self, s: impl AsRef<str>) {
         let s = s.as_ref();
+        let prefix = match &mut self.line_prefix {
+            Some(p) if p.skip_next => {
+                p.skip_next = false;
+                None
+            }
+            Some(p) if !s.is_empty() && (p.wanted)(s) => Some(p.text.as_str()),
+            _ => None,
+        };
         if s.is_empty() {
             self.buf.push('\n');
             return;
@@ -987,8 +1016,28 @@ impl CodeWriter {
         for _ in 0..self.indent {
             self.buf.push_str(self.indent_str);
         }
+        if let Some(prefix) = prefix {
+            self.buf.push_str(prefix);
+        }
         self.buf.push_str(s);
         self.buf.push('\n');
+    }
+
+    /// Put `prefix` into the later lines it wants, or stop with `None`.
+    /// `raw` text takes no prefix and does not count as the next line.
+    pub fn set_line_prefix(&mut self, prefix: Option<LinePrefix>) {
+        self.line_prefix = prefix;
+    }
+
+    /// Write a source-line marker, which [`CodeWriter::last_marker`] then returns.
+    /// A backend that splits a function across writers restates it at the start of each.
+    pub fn marker_line(&mut self, s: String) {
+        self.line(&s);
+        self.last_marker = Some(s);
+    }
+
+    pub fn last_marker(&self) -> Option<&str> {
+        self.last_marker.as_deref()
     }
 
     pub fn raw(&mut self, s: impl AsRef<str>) {
