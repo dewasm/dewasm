@@ -14,6 +14,7 @@ use dewasm_backend_codon::CodonBackend;
 use dewasm_backend_elisp::ElispBackend;
 use dewasm_backend_go::GoBackend;
 use dewasm_backend_java::JavaBackend;
+use dewasm_backend_jq::JqBackend;
 use dewasm_backend_perl::PerlBackend;
 use dewasm_backend_python::PythonBackend;
 use dewasm_backend_ruby::RubyBackend;
@@ -64,6 +65,7 @@ fn render_support_docs() -> String {
         &ElispBackend,
         &Vim9Backend,
         &AwkBackend,
+        &JqBackend,
     ];
 
     let mut out = String::new();

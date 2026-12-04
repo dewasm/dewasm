@@ -9,6 +9,7 @@ use dewasm_backend_codon::CodonBackend;
 use dewasm_backend_elisp::ElispBackend;
 use dewasm_backend_go::GoBackend;
 use dewasm_backend_java::JavaBackend;
+use dewasm_backend_jq::JqBackend;
 use dewasm_backend_perl::PerlBackend;
 use dewasm_backend_python::PythonBackend;
 use dewasm_backend_ruby::RubyBackend;
@@ -23,7 +24,7 @@ struct Cli {
     input: PathBuf,
 
     /// Target language: "ruby", "bash", "python", "perl", "go", "java", "codon", "spinel", "elisp",
-    /// "vim9", "awk".
+    /// "vim9", "awk", "jq".
     #[arg(short, long)]
     target: String,
 
@@ -77,6 +78,7 @@ fn main() -> Result<()> {
         "elisp" => Box::new(ElispBackend),
         "vim9" => Box::new(Vim9Backend),
         "awk" => Box::new(AwkBackend),
+        "jq" => Box::new(JqBackend),
         "go" => Box::new(GoBackend),
         "java" => Box::new(JavaBackend),
         other => bail!("unsupported target language: {other}"),

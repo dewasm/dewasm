@@ -158,6 +158,7 @@ Each rule is stated here in full; the cited decision holds its reasons and rejec
   | Emacs Lisp | 111 |
   | Vim9 script | 112 |
   | awk | 116 |
+  | jq | 117 |
 
 - Generated output must survive ahead-of-time compilation (decision 96).
   A name-to-member step over a table fixed at conversion time is emitted as a literal dispatch.

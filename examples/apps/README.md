@@ -44,6 +44,7 @@ The driver takes its input from the arguments.
 | `elisp` | `emacs --batch` |
 | `vim9` | `vim -es` |
 | `awk` | `mawk -f`, or `$DEWASM_AWK` |
+| `jq` | `jq -n -R -s -j -f`, or `$DEWASM_JQ` |
 
 `run.sh` builds dewasm with `cargo run --release`; set `DEWASM` to the path of a binary to skip it.
 

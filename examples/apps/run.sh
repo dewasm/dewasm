@@ -11,6 +11,7 @@
 # `DEWASM` names a dewasm binary; without it, `cargo run --release` builds one.
 # `DEWASM_BASH` names a Bash 5 for the `bash` language, as in the tests.
 # `DEWASM_AWK` names the awk for the `awk` language, `mawk` without it.
+# `DEWASM_JQ` names the jq for the `jq` language, as in the tests.
 
 set -euo pipefail
 
@@ -22,7 +23,7 @@ usage() {
   cat >&2 <<'EOF'
 usage: examples/apps/run.sh <language> <app> [args...]
 
-Languages: ruby, python, perl, bash, go, java, codon, spinel, elisp, vim9, awk
+Languages: ruby, python, perl, bash, go, java, codon, spinel, elisp, vim9, awk, jq
 Command apps, whose arguments go to the program:
   cowsay, minigzip, mruby, qjs, rg, ruby, sqlite3, toywasm, wasm3
 Library apps, whose arguments go to the driver:
@@ -61,6 +62,7 @@ case $lang in
   elisp) ext=el ;;
   vim9) ext=vim ;;
   awk) ext='awk' ;;
+  jq) ext=jq ;;
   *) usage ;;
 esac
 
@@ -156,4 +158,5 @@ case $lang in
   elisp) exec emacs --batch -Q -l "$program" -- "$@" ;;
   vim9) exec vim -N -u NONE -i NONE -n -X -es -S "$program" -- "$@" ;;
   awk) exec "${DEWASM_AWK:-mawk}" -f "$program" -- "$@" ;;
+  jq) exec "${DEWASM_JQ:-jq}" -n -R -s -j -f "$program" --args -- "$@" ;;
 esac

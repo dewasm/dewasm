@@ -19,6 +19,7 @@ dewasm-backend-perl = { path = "crates/dewasm-backend-perl", version = "0.2.0" }
 dewasm-backend-elisp = { path = "crates/dewasm-backend-elisp", version = "0.2.0" }
 dewasm-backend-vim9 = { path = "crates/dewasm-backend-vim9", version = "0.2.0" }
 dewasm-backend-awk = { path = "crates/dewasm-backend-awk", version = "0.2.0" }
+dewasm-backend-jq = { path = "crates/dewasm-backend-jq", version = "0.2.0" }
 dewasm-backend-go = { path = "crates/dewasm-backend-go", version = "0.2.0" }
 dewasm-backend-java = { path = "crates/dewasm-backend-java", version = "0.2.0" }
 dewasm-backend-codon = { path = "crates/dewasm-backend-codon", version = "0.2.0" }
