@@ -22,7 +22,7 @@ usage() {
   cat >&2 <<'EOF'
 usage: examples/apps/run.sh <language> <app> [args...]
 
-Languages: ruby, python, perl, bash, go, java, codon, elisp, vim9, awk
+Languages: ruby, python, perl, bash, go, java, codon, spinel, elisp, vim9, awk
 Command apps, whose arguments go to the program:
   cowsay, minigzip, mruby, qjs, rg, ruby, sqlite3, toywasm, wasm3
 Library apps, whose arguments go to the driver:
@@ -57,6 +57,7 @@ case $lang in
   go) ext=go ;;
   java) ext=java ;;
   codon) ext=codon ;;
+  spinel) ext=rb ;;
   elisp) ext=el ;;
   vim9) ext=vim ;;
   awk) ext='awk' ;;
@@ -146,6 +147,10 @@ case $lang in
     ;;
   codon)
     codon build -o "$out/prog" "$program"
+    exec "$out/prog" "$@"
+    ;;
+  spinel)
+    spinel --int-overflow=wrap "$program" -o "$out/prog"
     exec "$out/prog" "$@"
     ;;
   elisp) exec emacs --batch -Q -l "$program" -- "$@" ;;

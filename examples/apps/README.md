@@ -40,6 +40,7 @@ The driver takes its input from the arguments.
 | `go` | `go build`; a library becomes a package that a `main` package calls |
 | `java` | `javac`, then `java Main` |
 | `codon` | `codon build` |
+| `spinel` | `spinel`, which builds a native program |
 | `elisp` | `emacs --batch` |
 | `vim9` | `vim -es` |
 | `awk` | `mawk -f`, or `$DEWASM_AWK` |
