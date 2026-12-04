@@ -97,7 +97,8 @@ So the two instances share it.
 An import the function answers with `null` falls back to the bundled WASI, if it is a WASI function.
 A trap is the error `{"wasm": "trap", "msg": MESSAGE, "world": WORLD}`.
 `proc_exit` is the error `{"wasm": "exit", "code": CODE, "world": WORLD}`.
-A missing import or one of the wrong kind is the error `{"wasm": "link", "msg": MESSAGE, "world": WORLD}`.
+A missing import or one of the wrong kind is a link error.
+It is the error `{"wasm": "link", "msg": MESSAGE, "world": WORLD}`.
 
 ## Capabilities
 
@@ -125,7 +126,8 @@ A standalone program reads `--dir` flags and drops them.
   jq reads standard input as UTF-8 text and writes UTF-8 text.
   An invalid byte sequence reads as U+FFFD, both from standard input and in the output.
 - **Standard output** is written when the program ends, and standard error at once.
-- **Standard input** is read in full before the program starts, so an interactive program waits for its end.
+- **Standard input** is read in full before the program starts.
+  So an interactive program waits for its end.
 - **Memory.**
   An instance has at most 4096 pages, 256 MiB, since jq keeps 8 bytes or more for every 4.
   A `memory.grow` past that returns -1.

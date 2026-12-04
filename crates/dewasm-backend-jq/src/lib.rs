@@ -227,7 +227,7 @@ pub const STANDALONE_NAME: &str = "main";
 /// It exits with the guest's `proc_exit` code, 134 on a trap, and 0 otherwise.
 fn standalone_main(wasi: bool) -> String {
     let set_wasi = if wasi {
-        "setpath([3, \"args\"]; [\"main.jq\"] + $args)\n| setpath([3, \"env\"]; $env)\n| "
+        "setpath([3, \"args\"]; [\"main\"] + $args)\n| setpath([3, \"env\"]; $env)\n| "
     } else {
         ""
     };

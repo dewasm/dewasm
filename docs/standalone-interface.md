@@ -21,7 +21,7 @@ That name is therefore fixed:
 - the Emacs Lisp prefix is `program`;
 - a Vim9 script has no such name, since every name in it is local to the script;
 - the awk prefix is `main`;
-- a jq program has no such name either: the definitions are in the program's own file.
+- a jq program has no such name, since its definitions are in the program's own file.
 
 `--module-name` is a library-mode flag and is rejected together with `--mode standalone`.
 

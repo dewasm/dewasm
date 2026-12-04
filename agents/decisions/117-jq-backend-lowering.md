@@ -3,7 +3,7 @@
 Status: **Accepted, 2026-12-04.**
 Implemented in [`crates/dewasm-backend-jq/src/lib.rs`](../../crates/dewasm-backend-jq/src/lib.rs) and its `units/`.
 The specification harness passes, with 179 assertions in `EXPECTED_FAILURES` (`tests/spec.rs`).
-The e2e cases run (`tests/e2e.rs`); qjs and sqlite3 are in the `ultra` category.
+The e2e cases run (`tests/e2e.rs`); QuickJS-NG and sqlite3 are in the `ultra` category.
 Three items remain:
 - the bundled WASI has no file system, so the `Fs` cases and the apps that open a file are not called;
 - jq writes text only, so `gzip` and the DOOM frame are not called;
@@ -14,7 +14,7 @@ Three items remain:
 [jq](https://jqlang.org/) is a language for JSON, with no mutable state, no jump, and no bitwise operator.
 Its numbers are doubles.
 It compiles the whole program to its own byte code each time it runs.
-The Vim9 script backend (decision 112) set the shape a backend without files takes; this one follows it.
+This backend follows the Vim9 script backend (decision 112), the model for a backend without files.
 jq 1.8.2 has these limits, found by generating programs past each one:
 
 | Limit | Value |
@@ -74,7 +74,7 @@ Every measurement here is jq 1.8.2 on arm64 macOS.
   Standard input is read in full by `-R -s`, before the program starts.
 - **A standalone program runs as `jq -n -R -s -j -f FILE --args -- ARGS`.**
   It ends with `halt_error`, so the exit status is the program's.
-  jq gives a program no way to read its own file name, so `argv[0]` is `main.jq`.
+  jq gives a program no way to read its own file name, so `argv[0]` is `main`, as in awk.
 
 ## Rejected alternatives
 
@@ -93,7 +93,7 @@ Every measurement here is jq 1.8.2 on arm64 macOS.
 - Positive: `cowsay` compiles and runs in about 0.6 seconds.
 - Negative: a NaN loses its payload and sign when its bits are read.
 - Negative: the output is UTF-8 text, so a program that writes binary output cannot run.
-- Negative: compile time grows with the program, so qjs and sqlite3 are in the `ultra` category.
+- Negative: compile time grows with the program, so QuickJS-NG and sqlite3 are `ultra` cases.
 - Carry-over: exception handling and tail calls are rejected at conversion time.
   jq's `try` and `error` could lower exception handling.
 - Carry-over: smaller code would cut compile time, for example fewer masks through `masking`.
