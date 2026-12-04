@@ -17,6 +17,8 @@ The following tools and set-up steps are required to run all tests correctly:
   `mise.toml` states each version, and `mise.lock` holds the URL and checksum of each fetched file.
   CI installs from the same two files.
   * They are Ruby, Python, Go, Java, Codon, Spinel, Emacs, and Vim.
+    mawk, gawk, and the One True Awk are the three awk interpreters.
+    mawk and the One True Awk are built from source with a C compiler and `make`, the latter with `bison`.
     `wasi-sdk`, Binaryen, `wasi-vfs`, Wizer, and Wasmtime are the wasm tools.
     `shellcheck` is one more.
     The host provides Bash and Perl.
@@ -42,6 +44,7 @@ The following tools and set-up steps are required to run all tests correctly:
     - `spinel`: `$DEWASM_SPINEL`
     - `elisp`: `$DEWASM_EMACS`
     - `vim9`: `$DEWASM_VIM`
+    - `awk`: `$DEWASM_AWK`, which replaces `mawk`; the gawk and One True Awk cases always run `gawk` and `nawk`
 - **Testsuite submodules**: initialize them once with `git submodule update --init`.
 - **The `.wasm` apps cache**: initialize it once with `examples/apps/setup.sh`.
   Re-run it after pulling a change that moves an app to a new version.

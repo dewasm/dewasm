@@ -278,7 +278,7 @@ fn ruby_dwarf_line_markers_are_neutral_and_run() {
 }
 
 /// Every other target accepts `--dwarf-line` and changes nothing but its comments.
-/// Python, Perl, Bash, Java, Codon, Emacs Lisp, Vim9 script, and awk render the markers as comments.
+/// Python, Perl, Bash, Java, Codon, Emacs Lisp, Vim9 script, and awk render markers as comments.
 /// The first four add the trap trace to the standalone main, so they convert as libraries.
 /// Running the programs is the Go and Ruby cases' business.
 #[test]

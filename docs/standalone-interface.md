@@ -19,7 +19,8 @@ That name is therefore fixed:
 - Go names it type `Program` in `package main`;
 - the Bash function prefix is `program_`;
 - the Emacs Lisp prefix is `program`;
-- a Vim9 script has no such name, since every name in it is local to the script.
+- a Vim9 script has no such name, since every name in it is local to the script;
+- the awk prefix is `main`.
 
 `--module-name` is a library-mode flag and is rejected together with `--mode standalone`.
 
@@ -60,12 +61,13 @@ They therefore come after `<program>`, whereas `wasmtime` consumes its own befor
 | Java | `javac Main.java` | `java Main [flags...] [args...]` |
 | Emacs Lisp | — | `emacs --batch -Q -l prog.el -- [flags...] [args...]` |
 | Vim9 script | — | `vim -N -u NONE -i NONE -n -X -es -S prog.vim -- [flags...] [args...]` |
+| awk | — | `mawk -f prog.awk -- [flags...] [args...]` |
 
 ## `argv`, environment, exit
 
 | Aspect | Behavior |
 | --- | --- |
-| `argv[0]` | The program name: the name of the program file as run, without its directory (`prog.rb`, `prog`, `prog.sh`, ...), matching `basename(wasm)` under Wasmtime. **Java exception:** the JVM does not pass the launched file name to `main`, so Java uses the module class name, which in standalone mode is the fixed `Program`. |
+| `argv[0]` | The program name: the name of the program file as run, without its directory (`prog.rb`, `prog`, `prog.sh`, ...), matching `basename(wasm)` under Wasmtime. **Java exception:** the JVM does not pass the launched file name to `main`, so Java uses the module class name, which in standalone mode is the fixed `Program`. **awk exception:** awk does not pass the name of its program file either, so awk uses the fixed prefix `main`. |
 | `argv[1..]` | The tokens left after flag parsing, in order. |
 | Environment | Only the variables the `--env` flags name. A name given twice takes its last value, where Wasmtime gives the guest both entries. The order of the variables is not part of the interface. |
 | `proc_exit(N)` | Process exits with code `N`. |
@@ -96,7 +98,7 @@ Go needs no file: its `//line` directives give each frame its source position.
 Go joins a relative source file name to the directory of the generated file.
 A frame with no marker above it in its function is left out, such as a frame of the runtime.
 A function the compiler inlined has no frame of its own, so its line shows in its caller's frame.
-Codon, Spinel, Emacs Lisp, and Vim9 script print the `trap:` line alone.
+Codon, Spinel, Emacs Lisp, Vim9 script, and awk print the `trap:` line alone.
 Without `--dwarf-line`, every program prints the `trap:` line alone.
 
 ## Bash `--dir`
