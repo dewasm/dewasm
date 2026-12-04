@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::Parser;
 use dewasm_backend::{Backend, DataFileConfig, GenOptions, Mode, RuntimeLinkage};
+use dewasm_backend_awk::AwkBackend;
 use dewasm_backend_bash::BashBackend;
 use dewasm_backend_codon::CodonBackend;
 use dewasm_backend_elisp::ElispBackend;
@@ -22,7 +23,7 @@ struct Cli {
     input: PathBuf,
 
     /// Target language: "ruby", "bash", "python", "perl", "go", "java", "codon", "spinel", "elisp",
-    /// "vim9".
+    /// "vim9", "awk".
     #[arg(short, long)]
     target: String,
 
@@ -75,6 +76,7 @@ fn main() -> Result<()> {
         "perl" => Box::new(PerlBackend),
         "elisp" => Box::new(ElispBackend),
         "vim9" => Box::new(Vim9Backend),
+        "awk" => Box::new(AwkBackend),
         "go" => Box::new(GoBackend),
         "java" => Box::new(JavaBackend),
         other => bail!("unsupported target language: {other}"),

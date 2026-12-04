@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use dewasm_backend::{Backend, SupportStatus, WASI_PREVIEW1_FUNCTIONS};
+use dewasm_backend_awk::AwkBackend;
 use dewasm_backend_bash::BashBackend;
 use dewasm_backend_codon::CodonBackend;
 use dewasm_backend_elisp::ElispBackend;
@@ -62,6 +63,7 @@ fn render_support_docs() -> String {
         &SpinelBackend,
         &ElispBackend,
         &Vim9Backend,
+        &AwkBackend,
     ];
 
     let mut out = String::new();

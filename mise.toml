@@ -6,6 +6,9 @@ ruby.compile = true
 [tool_alias]
 binaryen = "aqua:WebAssembly/binaryen"
 emacs = "conda:emacs"
+gawk = "conda:gawk"
+mawk = "http:mawk"
+onetrue-awk = "http:onetrue-awk"
 spinel = "http:spinel"
 vim = "conda:vim"
 wasi-sdk = "github:WebAssembly/wasi-sdk"
@@ -16,6 +19,7 @@ wizer = "github:bytecodealliance/wizer"
 binaryen = "133"
 codon = "0.20.8"
 emacs = "31.1"
+gawk = "5.4.2"
 go = "1.27.4"
 java = "temurin-25"
 python = "3.15.2"
@@ -49,6 +53,34 @@ printf '%s\n\n' "$(printf '%s' "$MISE_TOOL_VERSION" | cut -c1-9)" > .spinel-dist
 make deps
 make
 rm -rf test benchmark
+"""
+
+# mawk has no prebuilt release; this is the source archive of one dated snapshot.
+[tools.mawk]
+version = "20260302"
+url = "https://github.com/ThomasDickey/mawk-snapshots/archive/refs/tags/t{{version}}.tar.gz"
+strip_components = 1
+bin_path = "bin"
+postinstall = """
+cd "$MISE_TOOL_INSTALL_PATH"
+./configure --quiet
+make
+mkdir -p bin
+cp mawk bin/mawk
+"""
+
+# The One True Awk, the awk of its authors, has no prebuilt release either.
+# Its build runs `bison`; the binary is installed as `nawk`, its usual name beside other awks.
+[tools.onetrue-awk]
+version = "20261106"
+url = "https://github.com/onetrueawk/awk/archive/refs/tags/{{version}}.tar.gz"
+strip_components = 1
+bin_path = "bin"
+postinstall = """
+cd "$MISE_TOOL_INSTALL_PATH"
+make
+mkdir -p bin
+cp a.out bin/nawk
 """
 
 [env]
