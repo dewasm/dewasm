@@ -2,9 +2,9 @@
 
 Status: **Accepted, 2026-07-23.**
 Recorded afterwards; the decision was made during initial planning and implementation.
-The core, the Ruby backend, and the specification harness are implemented.
-Other backends are planned.
+The core, the backends, and the specification harness are implemented.
 Changed by [decision 10](10-csharp-target.md): C# joins the target list, paired with Java.
+Changed on 2026-12-04: self-hosting is no longer a goal, and a criterion replaces the target order.
 
 ## Context
 
@@ -31,8 +31,6 @@ That includes places with no wasm runtime at all, such as a plain Bash environme
   Adding a language must not require touching the core.
 - **Implementation language: Rust**, using the Bytecode Alliance crates.
   They are `wasmparser` for decoding/validation, and `wast`/`wat` for the tests.
-  Rust also keeps the self-hosting demonstration possible.
-  In that demonstration, `dewasmify` is compiled to wasm, then translated by itself.
 - **First-release input scope: Wasm core 1.0, the default C/Rust extensions, and WASI Preview 1.**
   The extensions are those C/Rust toolchains enable by default.
   They are mutable globals, sign-extension, saturating float-to-integer, multi-value, and bulk memory.
@@ -42,7 +40,10 @@ That includes places with no wasm runtime at all, such as a plain Bash environme
   - *library*: a class/module instantiated with an imports object.
     Its exports are exposed to the host language.
   - *standalone*: WASI provided, `_start` called, and the exit code mapped.
-- **Target language priority: Ruby → Bash → Java → Go → Python → PHP.**
+- **A target language meets two conditions.**
+  Its tools ship no wasm runtime, so a converted module runs where none is.
+  Its host lacks something that no existing backend has a lowering for.
+  A language that meets only the first stays a candidate.
   Bash is the defining demonstration: it runs C/Rust tools with no machine-specific binary at all.
   Ruby went first to prove the conversion path (implemented).
   JavaScript is left out by choice.
@@ -58,6 +59,15 @@ That includes places with no wasm runtime at all, such as a plain Bash environme
 - **JavaScript as an early target**: wasm2js exists, and every JS runtime ships a wasm engine.
   Little value would be added.
   May be revisited later.
+- **A fixed order of target languages** (Ruby, Bash, Java, Go, Python, PHP until 2026-12-04).
+  It was not followed: PHP has not started, and five languages off the list were added.
+  It gave no reason a new language could be checked against.
+- **The first condition alone.**
+  Under it, a backend can repeat an earlier backend's lowering in a new syntax.
+  It adds a language but no design.
+- **A self-hosting demonstration**, in which dewasm is compiled to wasm, then converted by itself.
+  dewasm built for `wasm32-wasip1` is one more Rust command-line program.
+  The `ripgrep` app case already converts one.
 - **Naming the project `wasmify`**: reads as "convert *to* wasm" and is already the name of an `npm` package.
 
 ## Consequences
@@ -66,5 +76,3 @@ That includes places with no wasm runtime at all, such as a plain Bash environme
   Semantics knowledge concentrates in the IR and the per-language numeric strategy (decision 2).
 - Negative: unsupported-feature errors are part of the UX until Wasm 2.0+ features land.
   Modules using them fail at conversion time, not runtime.
-- The milestone plan follows this priority order:
-  M0 core → M1 Ruby → M2 WASI → M3 Bash → M4 Java/Go → M5 Python/PHP → M6 release/self-hosting.
