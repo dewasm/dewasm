@@ -6,7 +6,7 @@ ruby.compile = true
 [tool_alias]
 binaryen = "aqua:WebAssembly/binaryen"
 emacs = "conda:emacs"
-gawk = "conda:gawk"
+gawk = "http:gawk"
 mawk = "http:mawk"
 onetrue-awk = "http:onetrue-awk"
 spinel = "http:spinel"
@@ -19,7 +19,6 @@ wizer = "github:bytecodealliance/wizer"
 binaryen = "133"
 codon = "0.20.8"
 emacs = "31.1"
-gawk = "5.4.2"
 go = "1.27.4"
 java = "temurin-25"
 python = "3.15.2"
@@ -53,6 +52,23 @@ printf '%s\n\n' "$(printf '%s' "$MISE_TOOL_VERSION" | cut -c1-9)" > .spinel-dist
 make deps
 make
 rm -rf test benchmark
+"""
+
+# gawk is built from its source release.
+# A prebuilt package also puts `awk` on `PATH`, where it would hide the host's own.
+# Its `configure` takes the host's awk by path: a `mise` shim of another awk can fail there.
+# The archive is unpacked without its file times, so `make` is kept from running Autotools.
+[tools.gawk]
+version = "5.4.2"
+url = "https://ftp.gnu.org/gnu/gawk/gawk-{{version}}.tar.gz"
+strip_components = 1
+bin_path = "bin"
+postinstall = """
+cd "$MISE_TOOL_INSTALL_PATH"
+./configure --quiet --disable-nls AWK=/usr/bin/awk
+make ACLOCAL=true AUTOCONF=true AUTOMAKE=true AUTOHEADER=true MAKEINFO=true
+mkdir -p bin
+cp gawk bin/gawk
 """
 
 # mawk has no prebuilt release; this is the source archive of one dated snapshot.

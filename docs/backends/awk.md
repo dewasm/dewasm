@@ -48,7 +48,7 @@ One of these, at the version `mise.toml` states or a POSIX one of another versio
 | Interpreter | Installed by `mise install` as | Notes |
 | --- | --- | --- |
 | mawk | `mawk`, built from source | The fastest of the three; the tests use it. |
-| gawk | `gawk`, from the `conda-forge` channel | Passes the specification harness too. |
+| gawk | `gawk`, built from source | Passes the specification harness too. |
 | the One True Awk | `nawk`, built from source with `bison` | See the limits below. |
 
 `$DEWASM_AWK` names the interpreter the tests use in place of `mawk`.
